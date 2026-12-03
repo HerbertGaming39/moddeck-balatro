@@ -46,42 +46,76 @@ final class SetupPage extends Page {
         folderCard.addView(pathText);
 
         LinearLayout folderButtons = row();
-        folderButtons.addView(button("PICK", Skin.GOLD, Skin.GOLD_DEEP, Skin.INK, new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                pickFolder();
-            }
-        }));
-        folderButtons.addView(button("CUSTOM", Skin.PANEL, Skin.PANEL, Skin.CREAM, new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                customFolder();
-            }
-        }), spaced());
-        folderButtons.addView(button("AUTO", Skin.PANEL, Skin.PANEL, Skin.CREAM, new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                ModsFolder.clearPath(host);
-                host.modsChanged();
-                fill();
-                host.toast("Auto-detecting the Mods folder again");
-            }
-        }), spaced());
+        folderButtons.addView(button("CHOOSE FOLDER", Skin.GOLD, Skin.GOLD_DEEP, Skin.INK,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    host.pickModsFolder();
+                }
+            }));
+        folderButtons.addView(button("DIRECT PATH", Skin.PANEL, Skin.PANEL, Skin.CREAM,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    pickFolder();
+                }
+            }), spaced());
         folderCard.addView(folderButtons);
+
+        LinearLayout folderButtons2 = row();
+        folderButtons2.addView(button("CUSTOM", Skin.PANEL, Skin.PANEL, Skin.CREAM,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    customFolder();
+                }
+            }));
+        folderButtons2.addView(button("AUTO", Skin.PANEL, Skin.PANEL, Skin.CREAM,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    ModsFolder.clearPath(host);
+                    Storage.clear(host);
+                    host.modsChanged();
+                    fill();
+                    host.toast("Back to auto-detection");
+                }
+            }), spaced());
+        LinearLayout.LayoutParams secondRow = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        secondRow.setMargins(0, skin.dp(7), 0, 0);
+        folderCard.addView(folderButtons2, secondRow);
         root.addView(folderCard, block());
 
         // ---- storage access
-        LinearLayout accessCard = card("STORAGE ACCESS", "Android/data needs “All files access”.");
+        LinearLayout accessCard = card("STORAGE ACCESS", "Android/data needs a folder grant.");
         accessText = skin.text("", 10, Skin.MUTED, false);
         accessText.setPadding(0, skin.dp(4), 0, skin.dp(8));
         accessCard.addView(accessText);
-        accessCard.addView(button("OPEN PERMISSION SETTINGS", Skin.PANEL, Skin.PANEL, Skin.CREAM,
+
+        LinearLayout accessButtons = row();
+        accessButtons.addView(button("CHOOSE FOLDER", Skin.GOLD, Skin.GOLD_DEEP, Skin.INK,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    host.pickModsFolder();
+                }
+            }));
+        accessButtons.addView(button("ALL FILES SETTINGS", Skin.PANEL, Skin.PANEL, Skin.CREAM,
             new View.OnClickListener() {
                 @Override
                 public void onClick(View view) {
                     host.openAllFilesSettings();
                 }
-            }));
+            }), spaced());
+        accessCard.addView(accessButtons);
+
+        TextView explain = skin.text("Android 11+ blocks writing into another app's Android/data "
+            + "folder by path, so all-files access is not enough. CHOOSE FOLDER opens the system "
+            + "picker inside the game's folder; pick files/save and allow. Mod Deck then writes "
+            + "mods through that grant.", 9, Skin.META, false);
+        explain.setPadding(0, skin.dp(9), 0, 0);
+        accessCard.addView(explain);
         root.addView(accessCard, block());
 
         // ---- reporting
@@ -251,15 +285,16 @@ final class SetupPage extends Page {
             labels[i] = file.getAbsolutePath().replace(root, "") + (file.isDirectory() ? "  \u2713" : "");
         }
         new AlertDialog.Builder(host)
-            .setTitle("Mods folder")
-            .setMessage("Pick the game's Mods folder. \u2713 = already on disk.")
+            .setTitle("Direct Mods path")
+            .setMessage("Only works where the app can really write (Android 10 and older, or a "
+                + "folder you own). On Android 11+ use CHOOSE FOLDER instead.")
             .setItems(labels, new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
                     ModsFolder.setPath(host, candidates.get(which).getAbsolutePath());
                     host.modsChanged();
                     fill();
-                    host.toast("Mods folder set");
+                    host.toast("Direct path set");
                 }
             })
             .show();
@@ -267,7 +302,7 @@ final class SetupPage extends Page {
 
     private void customFolder() {
         final EditText input = new EditText(host);
-        input.setText(host.modsDir().getAbsolutePath());
+        input.setText(ModsFolder.resolve(host).getAbsolutePath());
         input.setTextSize(11);
         input.setTextColor(Skin.CREAM);
         input.setSingleLine(false);
@@ -327,14 +362,24 @@ final class SetupPage extends Page {
     }
 
     private void fill() {
-        File dir = host.modsDir();
-        pathText.setText(dir.getAbsolutePath() + "\n" + ModsFolder.installed(dir).size()
-            + " mods · " + (dir.isDirectory() ? "exists" : "missing"));
-        accessText.setText(ModsFolder.hasAccess()
-            ? "Granted — mods can be installed."
-            : "Not granted — installs will fail until you allow it.");
-        accessText.setTextColor(ModsFolder.hasAccess() ? Skin.META : Skin.RED_DEEP);
+        ModsTarget target = host.target();
+        int installed = target.mods().size();
+        pathText.setText(target.label() + "\n" + target.mode() + " · " + installed
+            + (installed == 1 ? " mod installed" : " mods installed")
+            + (target.ready() ? "" : " · not writable"));
+        pathText.setTextColor(target.ready() ? Skin.CREAM : Skin.RED_DEEP);
+
+        String modded = Game.installed(host, Game.MODDED);
+        accessText.setText(target.ready()
+            ? "Ready — mods can be installed." + (modded == null
+                ? "\nNo modded build detected yet: create one with Lovely Mobile Maker."
+                : "\nModded build: " + modded)
+            : "Not writable yet — grant the game's folder with CHOOSE FOLDER.\n"
+                + "All-files access alone cannot write into Android/data on Android 11+.");
+        accessText.setTextColor(target.ready() ? Skin.META : Skin.RED_DEEP);
+
         autoText.setText("AUTO-REPORT CRASHES  " + (Report.autoEnabled(host) ? "ON" : "OFF"));
-        deviceText.setText(Device.full(host) + "\nlog: " + (Logs.file() == null ? "-" : Logs.file().getAbsolutePath()));
+        deviceText.setText(Device.full(host) + "\nlog: "
+            + (Logs.file() == null ? "-" : Logs.file().getAbsolutePath()));
     }
 }
