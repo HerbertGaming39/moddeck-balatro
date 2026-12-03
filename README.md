@@ -16,13 +16,15 @@ ModDeck lists Balatro mods from GameBanana, GitHub and Thunderstore, and when yo
 
 ## Install
 
-No prebuilt APK is attached to this repository yet. Build it from source:
+Grab `ModDeck.apk` from the [latest release](https://github.com/HerbertGaming39/moddeck-balatro/releases/latest) and open it on the device. Every release is built and attached by GitHub Actions (`.github/workflows/release.yml`).
+
+Or build it yourself:
 
 ```sh
 SDK=/path/to/android-sdk JAVA_HOME=/path/to/jdk bash build.sh
 ```
 
-That writes a signed `ModDeck.apk` next to `build.sh`. Copy it to the device and open it.
+That writes a signed `ModDeck.apk` next to `build.sh`. Both routes use the `.moddeck.keystore` in this repo, so a release APK and your own build can be installed over each other.
 
 ## How it works
 
@@ -32,12 +34,16 @@ That writes a signed `ModDeck.apk` next to `build.sh`. Copy it to the device and
 - **Installer**: strips a single wrapper folder, so `LayerMod-1.0/LayerMod.json` lands as `Mods/LayerMod/LayerMod.json`; skips `__MACOSX`, `.DS_Store` and `..` entries. Thunderstore packages are already flat (`manifest.json` + `.lua`), so they land as-is.
 - **Mods folder**: existing candidates are preferred. Tap the status line to pick another path or type a custom one; the MODS button lists and removes installed mods.
 
+## Look
+
+Styled after the game: felt-green table, cream card stock for the list, thick ink outlines, red for actions, gold for numbers and a blue/red/gold stripe on each row showing where the mod comes from.
+
 ## Build
 
 No Gradle and no AndroidX - plain Java against the platform SDK, built with `aapt2 -> javac -> d8 -> zipalign -> apksigner`.
 
-Needs build-tools 34.0.0 and `platforms/android-34`. A debug keystore is generated on the first build, and reused on later builds as long as the `.keystore` file stays in the source folder.
+Needs build-tools 34.0.0 and `platforms/android-34`. The `.moddeck.keystore` in the repo root is a throwaway debug key (password `android`), committed so CI and local builds sign with the same identity.
 
 ## Status
 
-Version 1.1. The APK builds and is signed, and the archive-to-Mods-folder extraction was verified on real mod zips. The Thunderstore catalogue parsing and download URLs were checked against the live API (243 packages). The app itself has not been run on a phone or emulator yet, so folder access and the UI are untested on device.
+Version 1.2. The APK builds and is signed, and the archive-to-Mods-folder extraction was verified on real mod zips. The Thunderstore catalogue parsing and download URLs were checked against the live API (243 packages). The app itself has not been run on a phone or emulator yet, so the UI and folder access are untested on device.

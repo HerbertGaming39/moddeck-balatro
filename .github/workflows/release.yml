@@ -1,0 +1,47 @@
+name: Release APK
+
+# Builds ModDeck.apk on a runner and attaches it to the matching release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Released tag to attach ModDeck.apk to
+        required: true
+        default: v1.2.0
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android platform and build-tools
+        run: |
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Build
+        run: |
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDK="$sdk" JAVA_HOME="$JAVA_HOME" bash build.sh
+          sha256sum ModDeck.apk
+
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ inputs.tag }}"
+          if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
+          gh release upload "$tag" ModDeck.apk --clobber
