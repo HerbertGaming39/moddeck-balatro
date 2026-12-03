@@ -13,6 +13,7 @@ import android.os.storage.StorageManager;
 import android.provider.DocumentsContract;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -368,6 +369,94 @@ final class Storage {
             ok = false;
         }
         return ok;
+    }
+
+    /** One entry of a folder: its name, its document, and whether it is a folder. */
+    static final class Entry {
+        final String name;
+        final Uri uri;
+        final boolean dir;
+
+        Entry(String name, Uri uri, boolean dir) {
+            this.name = name;
+            this.uri = uri;
+            this.dir = dir;
+        }
+    }
+
+    static List<Entry> entries(Context context, Uri tree, Uri parent) {
+        List<Entry> found = new ArrayList<Entry>();
+        if (parent == null) return found;
+        Cursor cursor = null;
+        try {
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree,
+                DocumentsContract.getDocumentId(parent));
+            cursor = context.getContentResolver().query(children, CHILD_PROJECTION, null, null, null);
+            while (cursor != null && cursor.moveToNext()) {
+                String name = cursor.getString(0);
+                if (name == null) continue;
+                boolean dir = DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2));
+                found.add(new Entry(name, DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(1)), dir));
+            }
+        } catch (Exception error) {
+            Logs.e("storage", "cannot list a folder", error);
+        } finally {
+            if (cursor != null) {
+                try {
+                    cursor.close();
+                } catch (Exception ignored) {
+                    // nothing to do
+                }
+            }
+        }
+        return found;
+    }
+
+    static InputStream openRead(Context context, Uri document) throws IOException {
+        if (document == null) throw new IOException("No file to read");
+        try {
+            InputStream stream = context.getContentResolver().openInputStream(document);
+            if (stream == null) throw new IOException("Could not open " + document);
+            return stream;
+        } catch (IOException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new IOException("Could not read a file (" + message(error) + ")");
+        }
+    }
+
+    /** Opens a document for writing, replacing whatever was there. */
+    static OutputStream openWrite(Context context, Uri tree, Uri parent, String name) throws IOException {
+        if (parent == null) throw new IOException("The folder for " + name + " is gone");
+        ContentResolver resolver = context.getContentResolver();
+        Uri existing = child(context, tree, parent, name);
+        if (existing != null) {
+            try {
+                DocumentsContract.deleteDocument(resolver, existing);
+            } catch (Exception error) {
+                Logs.e("storage", "could not replace " + name, error);
+            }
+        }
+        Uri file;
+        try {
+            file = DocumentsContract.createDocument(resolver, parent, mime(name), name);
+        } catch (Exception error) {
+            throw new IOException("Could not create " + name + " (" + message(error) + ")");
+        }
+        if (file == null) {
+            throw new IOException("Could not create " + name + " \u2014 the granted folder may be read-only");
+        }
+        OutputStream out = null;
+        try {
+            out = resolver.openOutputStream(file, "wt");
+            if (out == null) out = resolver.openOutputStream(file);
+            if (out == null) throw new IOException("Could not open " + name + " for writing");
+            return out;
+        } catch (IOException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new IOException("Could not write " + name + " (" + message(error) + ")");
+        }
     }
 
     static String message(Throwable error) {

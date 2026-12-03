@@ -6,6 +6,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -18,6 +19,7 @@ import java.util.Map;
 final class LibraryPage extends Page {
 
     private TextView pathText;
+    private TextView packPill;
     private LinearLayout list;
     private TextView empty;
 
@@ -65,7 +67,23 @@ final class LibraryPage extends Page {
         });
         toolbar.addView(folder, folderParams);
 
-        header.addView(toolbar);
+        packPill = skin.pill("PACKS", Skin.PANEL, Skin.PANEL, Skin.CREAM);
+        packPill.setBackground(skin.box(Skin.PANEL, Skin.PANEL, 9, 2, Skin.PANEL_EDGE));
+        packPill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                host.show("packs");
+            }
+        });
+        LinearLayout.LayoutParams packParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        packParams.setMargins(skin.dp(8), 0, 0, 0);
+        toolbar.addView(packPill, packParams);
+
+        HorizontalScrollView scroller = new HorizontalScrollView(host);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.addView(toolbar);
+        header.addView(scroller);
 
         pathText = skin.text("", 9.5f, Skin.MUTED, false);
         pathText.setPadding(0, skin.dp(2), 0, skin.dp(8));
@@ -106,6 +124,7 @@ final class LibraryPage extends Page {
     /** Lists the folder and counts files on a worker thread: SAF queries are far too slow here. */
     private void reload() {
         final ModsTarget target = host.target();
+        if (packPill != null) packPill.setText("PACKS: " + Packs.active(host).toUpperCase());
         String mode = target.mode() + (target.ready() ? "" : " · not writable");
         pathText.setText(target.label() + "\n" + mode);
         pathText.setTextColor(target.ready() ? Skin.MUTED : Skin.RED_DEEP);

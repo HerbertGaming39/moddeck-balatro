@@ -4,9 +4,13 @@ import android.content.Context;
 import android.net.Uri;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -111,6 +115,126 @@ final class ModsTarget {
             Logs.e("mods", "cannot remove " + name, error);
             return false;
         }
+    }
+
+    /** Everything directly inside Mods: mod folders and loose files, dot names skipped. */
+    List<String> contents() {
+        List<String> names = new ArrayList<String>();
+        if (dir != null) {
+            File[] files = dir.listFiles();
+            if (files == null) return names;
+            for (File file : files) {
+                if (file.getName().startsWith(".")) continue;
+                names.add(file.getName());
+            }
+        } else {
+            try {
+                for (Storage.Entry entry : Storage.entries(context, tree, modsFolder())) {
+                    if (entry.name.startsWith(".")) continue;
+                    names.add(entry.name);
+                }
+            } catch (Exception error) {
+                Logs.e("mods", "cannot list " + label(), error);
+            }
+        }
+        Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
+        return names;
+    }
+
+    /** True when this entry of Mods is a folder (a normal mod) rather than a loose file. */
+    boolean folder(String entry) {
+        if (dir != null) return new File(dir, entry).isDirectory();
+        try {
+            Uri found = Storage.child(context, tree, modsFolder(), entry);
+            return found != null && Storage.isDirectory(context, found);
+        } catch (Exception error) {
+            Logs.e("mods", "cannot look at " + entry, error);
+            return false;
+        }
+    }
+
+    /**
+     * Relative paths ("a/b/c.png") of every file inside one entry of Mods. An empty relative
+     * path means the entry itself, which is how a loose file at the top of Mods is read.
+     */
+    List<String> paths(String entry) throws IOException {
+        List<String> found = new ArrayList<String>();
+        if (dir != null) {
+            collect(new File(dir, entry), "", found);
+            return found;
+        }
+        Uri start = Storage.child(context, tree, modsFolder(), entry);
+        if (start == null) throw new IOException(entry + " is no longer in " + label());
+        collect(start, "", found);
+        return found;
+    }
+
+    private static void collect(File file, String prefix, List<String> into) {
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children == null) return;
+            for (File child : children) {
+                if (child.getName().startsWith(".")) continue;
+                collect(child, prefix.length() == 0 ? child.getName() : prefix + "/" + child.getName(), into);
+            }
+        } else if (file.isFile()) {
+            into.add(prefix);
+        }
+    }
+
+    private void collect(Uri document, String prefix, List<String> into) {
+        for (Storage.Entry child : Storage.entries(context, tree, document)) {
+            if (child.name.startsWith(".")) continue;
+            String path = prefix.length() == 0 ? child.name : prefix + "/" + child.name;
+            if (child.dir) collect(child.uri, path, into);
+            else into.add(path);
+        }
+    }
+
+    /** Opens one file of an entry for reading; an empty relative path is the entry itself. */
+    InputStream read(String entry, String relative) throws IOException {
+        if (dir != null) {
+            File file = relative.length() == 0 ? new File(dir, entry) : new File(new File(dir, entry), relative);
+            return new FileInputStream(file);
+        }
+        if (relative.length() == 0) {
+            Uri document = Storage.child(context, tree, modsFolder(), entry);
+            if (document == null) throw new IOException(entry + " is no longer in " + label());
+            return Storage.openRead(context, document);
+        }
+        Uri folder = Storage.child(context, tree, modsFolder(), entry);
+        if (folder == null) throw new IOException(entry + " is no longer in " + label());
+        String[] parts = relative.split("/");
+        Uri document = folder;
+        for (int i = 0; i < parts.length; i++) {
+            document = Storage.child(context, tree, document, parts[i]);
+            if (document == null) throw new IOException("Could not find " + relative + " in " + entry);
+        }
+        return Storage.openRead(context, document);
+    }
+
+    /** Opens one file of an entry for writing, creating the folder it lives in. */
+    OutputStream openWrite(String entry, String relative) throws IOException {
+        if (dir != null) {
+            File file = relative.length() == 0 ? new File(dir, entry) : new File(new File(dir, entry), relative);
+            File parent = file.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                throw new IOException("Could not create " + parent.getAbsolutePath() + "\n\n" + guidance());
+            }
+            return new FileOutputStream(file);
+        }
+        if (relative.length() == 0) {
+            return Storage.openWrite(context, tree, modsFolder(), entry);
+        }
+        Uri folder = Storage.child(context, tree, modsFolder(), entry);
+        if (folder == null) folder = Storage.directory(context, tree, modsFolder(), entry);
+        String[] parts = relative.split("/");
+        Uri parent = folder;
+        for (int i = 0; i < parts.length - 1; i++) {
+            if (parts[i].length() == 0) continue;
+            parent = Storage.directory(context, tree, parent, parts[i]);
+        }
+        return Storage.openWrite(context, tree, parent, parts[parts.length - 1]);
     }
 
     /** Per-file progress while a mod is written; called from the install worker. */

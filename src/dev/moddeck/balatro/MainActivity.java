@@ -29,12 +29,13 @@ import java.util.Set;
 /** Mod Deck shell: sidebar navigation, the rotating table, and the download queue. */
 public class MainActivity extends Activity implements Downloads.Listener {
 
-    static final String VERSION = "1.5.0";
+    static final String VERSION = "1.6.0";
     private static final int REQUEST_FOLDER = 11;
 
     private static final String[][] NAV = {
         {"shop", "\u2660", "SHOP"},
         {"library", "\u2663", "LIBRARY"},
+        {"packs", "\u25A4", "PACKS"},
         {"play", "\u2665", "PLAY"},
         {"downloads", "\u25BC", "DOWNLOADS"},
         {"setup", "\u2666", "SETUP"},
@@ -168,8 +169,8 @@ public class MainActivity extends Activity implements Downloads.Listener {
         for (int i = 0; i < NAV.length; i++) {
             LinearLayout button = railButton(NAV[i][0], NAV[i][1], NAV[i][2]);
             LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, skin.dp(52));
-            params.setMargins(0, 0, 0, skin.dp(5));
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, skin.dp(46));
+            params.setMargins(0, 0, 0, skin.dp(4));
             rail.addView(button, params);
             railButtons.put(NAV[i][0], button);
         }
@@ -255,6 +256,7 @@ public class MainActivity extends Activity implements Downloads.Listener {
 
     private Page create(String id) {
         if ("library".equals(id)) return new LibraryPage(this);
+        if ("packs".equals(id)) return new PacksPage(this);
         if ("play".equals(id)) return new PlayPage(this);
         if ("downloads".equals(id)) return new DownloadsPage(this);
         if ("setup".equals(id)) return new SetupPage(this);

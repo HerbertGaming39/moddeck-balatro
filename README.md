@@ -13,10 +13,27 @@ Built as a plain-Java Android app (no Gradle, no AndroidX): `aapt2 → javac →
   the rest wait, each row shows live bytes, percent and per-file install progress, and any task can
   be cancelled, retried or reported. The app never blocks while a mod is being written.
 - **LIBRARY** — what is actually inside `Mods/` right now, with per-mod file counts and removal.
+- **PACKS** — modpacks. Keep several sets of mods ("QoL only", "Vanilla+", "Hard mode") and
+  switch the `Mods/` folder between them; the active set is listed first with its mod count.
 - **PLAY** — launch the modded build or the untouched one.
 - **SETUP** — mods folder (system folder grant / direct path / custom / auto), theme, rotating
   background, bug reporting, update check, diagnostics.
 - **LOGS** — the in-app log plus storage checks, crash capture and one-tap issue reporting to GitHub.
+
+## Modpacks
+
+Balatro loads every folder inside `Mods/`, so a pack switch moves the folders that are there into
+**PACKS → NEW PACK** and moves the chosen pack's folders back in. Nothing is downloaded twice and
+no mod is deleted:
+
+- **NEW PACK** creates a set and switches to it. Leave *Start it with a copy of the mods installed
+  now* unticked for a fresh set; tick it to duplicate what you have.
+- **SWITCH** stores the current mods in the pack you are leaving and loads the other one.
+- **RENAME** / **DELETE** manage the list; the active pack cannot be deleted.
+- **CANCEL** stops a switch mid-way (the packs are already consistent, so nothing is lost).
+
+Pack folders live in Mod Deck's own storage, which is always writable, so switching works the same
+whether the Mods folder is a plain path or a system folder grant. Restart Balatro after a switch.
 
 ## Themes and the table
 
