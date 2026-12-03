@@ -27,7 +27,8 @@ import java.util.Map;
 /** Mod Deck shell: sidebar navigation plus the page area. */
 public class MainActivity extends Activity {
 
-    static final String VERSION = "1.3.1";
+    static final String VERSION = "1.4.0";
+    private static final int REQUEST_FOLDER = 11;
 
     private static final String[][] NAV = {
         {"shop", "\u2660", "SHOP"},
@@ -42,7 +43,7 @@ public class MainActivity extends Activity {
     private final Map<String, Page> pages = new HashMap<String, Page>();
     private final Map<String, LinearLayout> railButtons = new HashMap<String, LinearLayout>();
     private String current = "shop";
-    private File modsDir;
+    private ModsTarget mods;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -51,9 +52,10 @@ public class MainActivity extends Activity {
         skin = new Skin(this);
         Logs.d("app", "launch Mod Deck " + VERSION + " on " + Device.summary(this));
         Logs.d("app", "app version " + Device.appVersion(this));
-        modsDir = ModsFolder.resolve(this);
-        Logs.d("app", "mods=" + modsDir.getAbsolutePath() + " access=" + ModsFolder.hasAccess()
-            + " installed=" + ModsFolder.installed(modsDir).size());
+        mods = ModsTarget.resolve(this);
+        Logs.d("app", "mods=" + mods.label() + " mode=" + mods.mode()
+            + " ready=" + mods.ready() + " access=" + ModsFolder.hasAccess()
+            + " installed=" + mods.mods().size());
         Logs.d("app", "builds modded=" + Game.installed(this, Game.MODDED)
             + " vanilla=" + Game.installed(this, Game.VANILLA));
 
@@ -84,7 +86,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        modsDir = ModsFolder.resolve(this);
+        mods = ModsTarget.resolve(this);
         Page page = pages.get(current);
         if (page != null) page.refresh();
     }
@@ -215,7 +217,7 @@ public class MainActivity extends Activity {
 
     /** Pages that changed the Mods folder call this so the visible page reloads. */
     void modsChanged() {
-        modsDir = ModsFolder.resolve(this);
+        mods = ModsTarget.resolve(this);
         Page page = pages.get(current);
         if (page != null) page.refresh();
     }
@@ -226,9 +228,9 @@ public class MainActivity extends Activity {
         return skin;
     }
 
-    File modsDir() {
-        modsDir = ModsFolder.resolve(this);
-        return modsDir;
+    ModsTarget target() {
+        mods = ModsTarget.resolve(this);
+        return mods;
     }
 
     void toast(String message) {
@@ -242,6 +244,45 @@ public class MainActivity extends Activity {
             Logs.e("app", "cannot open " + url, error);
             toast("No app can open that link");
         }
+    }
+
+    // -------------------------------------------------------------- folder
+
+    /** Opens the system folder picker aimed at the game's save folder. */
+    void pickModsFolder() {
+        try {
+            startActivityForResult(Storage.picker(this, pickerStartPath()), REQUEST_FOLDER);
+        } catch (Exception error) {
+            Logs.e("app", "cannot open the folder picker", error);
+            toast("No folder picker on this device — use DIRECT PATH in SETUP");
+        }
+    }
+
+    private String pickerStartPath() {
+        String pkg = Game.installed(this, Game.MODDED);
+        if (pkg == null) pkg = Game.MODDED_PACKAGES[0];
+        return new File(ModsFolder.storageRoot(), "Android/data/" + pkg + "/files/save").getAbsolutePath();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_FOLDER) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            Logs.d("folder", "picker cancelled");
+            return;
+        }
+        Uri tree = Storage.accept(this, data);
+        if (tree == null) {
+            toast("No folder came back from the picker");
+            return;
+        }
+        mods = ModsTarget.resolve(this);
+        Logs.d("folder", "granted " + mods.label() + " · " + mods.mods().size() + " mods");
+        toast("Folder granted: " + mods.label());
+        modsChanged();
+        Page page = pages.get("setup");
+        if (page instanceof SetupPage) ((SetupPage) page).refresh();
     }
 
     // --------------------------------------------------------------- crash
@@ -299,12 +340,33 @@ public class MainActivity extends Activity {
     // -------------------------------------------------------------- access
 
     void askForAccessIfNeeded() {
-        if (ModsFolder.hasAccess()) return;
+        if (target().ready()) return;
+        Logs.d("folder", "no usable mods folder yet · " + target().label());
+        storageHelp();
+    }
+
+    boolean ensureAccess() {
+        if (target().ready()) return true;
+        storageHelp();
+        return false;
+    }
+
+    /** The one dialog that explains Android 11+ and offers the system folder picker. */
+    void storageHelp() {
         new AlertDialog.Builder(this)
-            .setTitle("Allow file access")
-            .setMessage("Mod Deck writes mods into the game's app folder (Android/data). "
-                + "Android only allows that with “All files access”.")
-            .setPositiveButton("Open settings", new DialogInterface.OnClickListener() {
+            .setTitle("Pick the game's Mods folder")
+            .setMessage("Android 11 and newer do not let one app write into another app's "
+                + "Android/data folder, even with all-files access. The system folder picker can "
+                + "grant it instead.\n\n"
+                + "Tap CHOOSE FOLDER, open Android/data/<game>/files/save and tap "
+                + "“Use this folder”.\n\nCurrent target: " + target().label())
+            .setPositiveButton("Choose folder", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    pickModsFolder();
+                }
+            })
+            .setNeutralButton("All files settings", new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
                     openAllFilesSettings();
@@ -312,12 +374,6 @@ public class MainActivity extends Activity {
             })
             .setNegativeButton("Later", null)
             .show();
-    }
-
-    boolean ensureAccess() {
-        if (ModsFolder.hasAccess()) return true;
-        askForAccessIfNeeded();
-        return false;
     }
 
     void openAllFilesSettings() {
