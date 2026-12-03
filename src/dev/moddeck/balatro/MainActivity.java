@@ -29,7 +29,7 @@ import java.util.Set;
 /** Mod Deck shell: sidebar navigation, the rotating table, and the download queue. */
 public class MainActivity extends Activity implements Downloads.Listener {
 
-    static final String VERSION = "1.6.0";
+    static final String VERSION = "1.7.0";
     private static final int REQUEST_FOLDER = 11;
 
     private static final String[][] NAV = {

@@ -258,20 +258,27 @@ final class Downloads {
         task.detail = source.filename == null ? "downloading" : source.filename;
         task.percent = 0;
         changed();
-        byte[] archive = Http.download(source.url,
-            "application/zip, application/octet-stream, */*", httpSink(task));
-        if (archive.length < 64) throw new IOException("The download was empty");
+        // The archive goes to a temp file rather than memory: a 200 MB mod used to be held
+        // twice (compressed and unpacked) and could run the app out of memory.
+        File archive = new File(app.getCacheDir(), "mod-" + task.id + ".zip");
+        try {
+            Http.downloadTo(source.url, archive,
+                "application/zip, application/octet-stream, */*", httpSink(task));
+            if (!archive.isFile() || archive.length() < 64) throw new IOException("The download was empty");
 
-        task.state = INSTALLING;
-        task.percent = 0;
-        task.detail = "unpacking";
-        changed();
-        Installer.Result result = Installer.install(ModsTarget.resolve(app), archive, source.folderHint,
-            installSink(task));
-        task.message = mod.name + " → Mods/" + result.folder;
-        task.detail = result.files + (result.files == 1 ? " file written" : " files written");
-        ModsTarget.invalidate();
-        Logs.d("downloads", "installed " + mod.name + " → Mods/" + result.folder + " (" + result.files + " files)");
+            task.state = INSTALLING;
+            task.percent = 0;
+            task.detail = "unpacking";
+            changed();
+            Installer.Result result = Installer.install(ModsTarget.resolve(app), archive, source.folderHint,
+                installSink(task));
+            task.message = mod.name + " → Mods/" + result.folder;
+            task.detail = result.files + (result.files == 1 ? " file written" : " files written");
+            ModsTarget.invalidate();
+            Logs.d("downloads", "installed " + mod.name + " → Mods/" + result.folder + " (" + result.files + " files)");
+        } finally {
+            archive.delete();
+        }
     }
 
     private static void runUpdate(Task task) throws Exception {

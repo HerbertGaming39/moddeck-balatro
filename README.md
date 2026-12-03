@@ -8,10 +8,15 @@ Built as a plain-Java Android app (no Gradle, no AndroidX): `aapt2 → javac →
 
 - **SHOP** — the whole GameBanana Balatro catalogue (all ~155 submissions, loaded up front), GitHub
   search and the Thunderstore package list, with category chips and instant search across name,
-  author, category, description and repository name.
-- **DOWNLOADS** — a real queue. Tap INSTALL on several mods and they line up: two download at once,
+  author, category, description and repository name. Tapping INSTALL keeps you in the shop: the
+  card's pill turns into live progress (`QUEUED`, `42%`, `UNZIP 80%`) and the header counts what is
+  running.
+- **DOWNLOADS** — the queue behind those installs, if you want to watch it. Two download at once,
   the rest wait, each row shows live bytes, percent and per-file install progress, and any task can
   be cancelled, retried or reported. The app never blocks while a mod is being written.
+
+Installs stream the archive from a temp file straight into `Mods/`, entry by entry, so a big mod is
+never held in memory twice and cannot run the app out of memory.
 - **LIBRARY** — what is actually inside `Mods/` right now, with per-mod file counts and removal.
 - **PACKS** — modpacks. Keep several sets of mods ("QoL only", "Vanilla+", "Hard mode") and
   switch the `Mods/` folder between them; the active set is listed first with its mod count.
