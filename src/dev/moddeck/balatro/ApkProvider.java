@@ -49,6 +49,11 @@ public final class ApkProvider extends ContentProvider {
             throw new FileNotFoundException("bad APK name");
         }
         File file = new File(folder(getContext()), name);
+        if (!file.isFile()) {
+            // Mod backups live outside the APK folder but are shared through the same door.
+            File backup = new File(Backups.folder(getContext()), name);
+            if (backup.isFile()) file = backup;
+        }
         if (!file.isFile()) throw new FileNotFoundException(name);
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
     }

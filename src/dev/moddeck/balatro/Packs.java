@@ -27,7 +27,10 @@ final class Packs {
 
     private static final String PREFS = "moddeck";
     private static final String KEY_ACTIVE = "pack_active";
+    private static final String KEY_PARKED = "mods_parked";
     private static final String FOLDER = "ModPacks";
+    /** Where MODS OFF parks the mods. A dot name keeps it out of the pack list. */
+    static final String PARKED = ".parked";
 
     /** Called from the worker that moves files; used to show what is happening. */
     interface Progress {
@@ -168,6 +171,9 @@ final class Packs {
             return;
         }
         require(target);
+        if (modsParked(context)) {
+            throw new IOException("MODS OFF is on, so Mods is empty.\n\nTurn mods back on in LIBRARY first.");
+        }
         File packs = root(context);
         File fromDir = new File(packs, from);
         File toDir = new File(packs, name);
@@ -230,6 +236,57 @@ final class Packs {
         File dir = new File(root(context), name);
         if (!ModsFolder.deleteRecursive(dir)) throw new IOException("Could not delete " + dir.getAbsolutePath());
         Logs.d("packs", "deleted " + name);
+    }
+
+    // ------------------------------------------------------------ safe mode
+
+    static boolean modsParked(Context context) {
+        return prefs(context).getBoolean(KEY_PARKED, false);
+    }
+
+    static int parkedCount(Context context) {
+        return countMods(new File(root(context), PARKED));
+    }
+
+    /** MODS OFF: moves every entry of Mods into the app's own storage. */
+    static void park(Context context, ModsTarget target, Progress progress) throws IOException {
+        require(target);
+        File dir = new File(root(context), PARKED);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException("Could not create " + dir.getAbsolutePath());
+        }
+        List<String> entries = target.contents();
+        if (entries.isEmpty()) throw new IOException("The Mods folder is already empty");
+        for (String entry : entries) {
+            if (progress != null && progress.cancelled()) throw new IOException("Cancelled");
+            if (progress != null) progress.say("parking " + entry);
+            File dest = new File(dir, entry);
+            if (dest.exists()) ModsFolder.deleteRecursive(dest);
+            takeOut(target, entry, dest, progress);
+        }
+        prefs(context).edit().putBoolean(KEY_PARKED, true).apply();
+        Logs.d("safe", "parked " + entries.size() + " entries out of Mods");
+    }
+
+    /** MODS ON: puts the parked mods back into Mods. */
+    static void unpark(Context context, ModsTarget target, Progress progress) throws IOException {
+        require(target);
+        File dir = new File(root(context), PARKED);
+        List<String> entries = contents(dir);
+        if (entries.isEmpty()) {
+            prefs(context).edit().putBoolean(KEY_PARKED, false).apply();
+            return;
+        }
+        for (String entry : entries) {
+            if (progress != null && progress.cancelled()) throw new IOException("Cancelled");
+            if (progress != null) progress.say("restoring " + entry);
+            File source = new File(dir, entry);
+            putIn(target, source, entry, progress);
+            ModsFolder.deleteRecursive(source);
+        }
+        ModsFolder.deleteRecursive(dir);
+        prefs(context).edit().putBoolean(KEY_PARKED, false).apply();
+        Logs.d("safe", "put " + entries.size() + " entries back into Mods");
     }
 
     // --------------------------------------------------------------- files

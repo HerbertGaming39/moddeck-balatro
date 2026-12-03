@@ -35,6 +35,8 @@ final class Downloads {
         final int id;
         final Mod mod;
         final Update.Info update;
+        /** A pinned version, or null to take whatever the source calls newest. */
+        final Versions.Release release;
         /** A zip picked from the phone's storage, or null for a catalogue install. */
         final File archive;
         final String title;
@@ -48,20 +50,34 @@ final class Downloads {
         volatile String message = "";
         volatile boolean cancelRequested;
         volatile File apkFile;
+        volatile long startedAt;
+        volatile long speed;
 
         Task(int id, Mod mod, Update.Info update) {
             this.id = id;
             this.mod = mod;
             this.update = update;
+            this.release = null;
             this.archive = null;
             this.title = update != null ? "UPDATE " + update.version : mod.name;
             this.subtitle = update != null ? "in-app update" : skinSource(mod);
+        }
+
+        Task(int id, Mod mod, Versions.Release release) {
+            this.id = id;
+            this.mod = mod;
+            this.update = null;
+            this.release = release;
+            this.archive = null;
+            this.title = mod.name;
+            this.subtitle = release != null ? release.label : skinSource(mod);
         }
 
         Task(int id, File archive, String label) {
             this.id = id;
             this.mod = null;
             this.update = null;
+            this.release = null;
             this.archive = archive;
             this.title = label;
             this.subtitle = "from this phone";
@@ -79,6 +95,13 @@ final class Downloads {
 
         boolean active() {
             return state == RESOLVING || state == DOWNLOADING || state == INSTALLING;
+        }
+
+        /** Seconds left on the current download, or -1 when it cannot be estimated. */
+        long etaSeconds() {
+            if (speed <= 0 || total <= 0 || bytes >= total) return -1;
+            long left = (total - bytes) / speed;
+            return left < 0 ? 0 : left;
         }
 
         String stateLabel() {
@@ -130,13 +153,19 @@ final class Downloads {
     // ------------------------------------------------------------- queue
 
     static Task enqueueMod(Mod mod) {
+        return enqueueMod(mod, null);
+    }
+
+    /** Queues one specific version instead of whatever the source calls newest. */
+    static Task enqueueMod(Mod mod, Versions.Release release) {
         Task task;
         synchronized (Downloads.class) {
-            task = new Task(nextId++, mod, null);
+            task = new Task(nextId++, mod, release);
             tasks.add(0, task);
             queue.addLast(task);
         }
-        Logs.d("downloads", "queued " + mod.name + " (" + mod.source + ")");
+        Logs.d("downloads", "queued " + mod.name
+            + (release == null ? "" : " " + release.label) + " (" + mod.source + ")");
         pump();
         changed();
         return task;
@@ -210,11 +239,16 @@ final class Downloads {
         return 0;
     }
 
+    /** One, two or three workers, as chosen in SETUP. */
+    private static int parallel() {
+        return app == null ? PARALLEL : Prefs.parallel(app);
+    }
+
     private static void pump() {
         while (true) {
             final Task task;
             synchronized (Downloads.class) {
-                if (active >= PARALLEL || queue.isEmpty()) return;
+                if (active >= parallel() || queue.isEmpty()) return;
                 task = queue.pollFirst();
                 active++;
             }
@@ -274,7 +308,12 @@ final class Downloads {
         changed();
 
         Sources.Download source;
-        if (Mod.SOURCE_GAMEBANANA.equals(mod.source)) {
+        if (task.release != null) {
+            String hint = mod.repo != null && mod.repo.indexOf('/') >= 0
+                ? mod.repo.substring(mod.repo.indexOf('/') + 1) : mod.name;
+            source = new Sources.Download(task.release.url, task.release.filename, hint, null);
+            Logs.d("downloads", "pinned " + task.release.label + " for " + mod.name);
+        } else if (Mod.SOURCE_GAMEBANANA.equals(mod.source)) {
             source = Sources.gameBananaDownload(mod.gbId);
         } else if (Mod.SOURCE_THUNDERSTORE.equals(mod.source)) {
             source = Sources.thunderstoreDownload(mod.repo, mod.version);
@@ -285,7 +324,10 @@ final class Downloads {
         Logs.d("downloads", "download " + source.url);
 
         task.state = DOWNLOADING;
-        task.detail = source.filename == null ? "downloading" : source.filename;
+        String version = task.release != null ? task.release.label
+            : (mod.version == null || mod.version.length() == 0 ? "" : "v" + mod.version);
+        task.detail = (version.length() > 0 ? version + " · " : "")
+            + (source.filename == null ? "downloading" : source.filename);
         task.percent = 0;
         changed();
         // The archive goes to a temp file rather than memory: a 200 MB mod used to be held
@@ -304,6 +346,8 @@ final class Downloads {
                 installSink(task));
             task.message = mod.name + " → Mods/" + result.folder;
             task.detail = result.files + (result.files == 1 ? " file written" : " files written");
+            // The resolved URL is kept even for a "latest" install, so ROLLBACK has a way back.
+            Installed.record(app, mod, task.release, result.folder, source.url);
             ModsTarget.invalidate();
             Logs.d("downloads", "installed " + mod.name + " → Mods/" + result.folder + " (" + result.files + " files)");
         } finally {
@@ -323,6 +367,7 @@ final class Downloads {
             installSink(task));
         task.message = task.title + " → Mods/" + result.folder;
         task.detail = result.files + (result.files == 1 ? " file written" : " files written");
+        Installed.recordArchive(app, task.title, result.folder);
         ModsTarget.invalidate();
         archive.delete();
         Logs.d("downloads", "installed local file " + task.title + " → Mods/" + result.folder
@@ -354,6 +399,9 @@ final class Downloads {
             public void progress(long read, long total) {
                 task.bytes = read;
                 task.total = total;
+                if (task.startedAt == 0) task.startedAt = System.currentTimeMillis();
+                long elapsed = System.currentTimeMillis() - task.startedAt;
+                if (elapsed > 700 && read > 0) task.speed = read * 1000L / elapsed;
                 task.percent = total > 0 ? (int) Math.min(99, read * 100 / total) : 0;
                 changed();
             }
@@ -393,6 +441,15 @@ final class Downloads {
                 for (Listener listener : copy) listener.downloadsChanged();
             }
         });
+    }
+
+    /** "42s", "3m 12s", "1h 4m" — for the time-left line in the queue. */
+    static String time(long seconds) {
+        if (seconds < 0) return "";
+        if (seconds < 60) return seconds + "s";
+        long minutes = seconds / 60;
+        if (minutes < 60) return minutes + "m " + (seconds % 60) + "s";
+        return (minutes / 60) + "h " + (minutes % 60) + "m";
     }
 
     static String size(long bytes) {

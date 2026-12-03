@@ -23,6 +23,8 @@ final class SetupPage extends Page {
     private TextView accessText;
     private TextView autoText;
     private TextView deviceText;
+    private TextView featuresText;
+    private TextView installsText;
 
     SetupPage(MainActivity host) {
         super(host);
@@ -157,7 +159,96 @@ final class SetupPage extends Page {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         backgroundParams.setMargins(0, skin.dp(10), 0, 0);
         lookCard.addView(background, backgroundParams);
-        root.addView(lookCard, block());
+        if (Features.on(host, Features.THEMES)) root.addView(lookCard, block());
+
+        // ---- features
+        LinearLayout featuresCard = card("FEATURES", "Every extra can be switched off without losing data.");
+        featuresText = skin.text("", 9.5f, Skin.MUTED, false);
+        featuresText.setPadding(0, skin.dp(4), 0, skin.dp(9));
+        featuresCard.addView(featuresText);
+        featuresCard.addView(button("OPEN FEATURES", Skin.GOLD, Skin.GOLD_DEEP, Skin.INK,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    host.show("features");
+                }
+            }));
+        root.addView(featuresCard, block());
+
+        // ---- installs
+        if (Features.on(host, Features.PARALLEL)) {
+            LinearLayout installCard = card("INSTALLS", "How many downloads and unpacks run at once.");
+            installsText = skin.pill("", Skin.PANEL, Skin.PANEL, Skin.CREAM);
+            installsText.setBackground(skin.box(Skin.PANEL, Skin.PANEL, 9, 2, Skin.PANEL_EDGE));
+            installsText.setTextSize(8.5f);
+            installsText.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    int next = Prefs.parallel(host) % 3 + 1;
+                    Prefs.setParallel(host, next);
+                    fill();
+                    host.toast("Running " + next + (next == 1 ? " install at a time" : " installs at a time"));
+                }
+            });
+            installCard.addView(installsText, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(installCard, block());
+        }
+
+        // ---- data
+        LinearLayout dataCard = card("DATA", "What Mod Deck has saved on this phone.");
+        LinearLayout dataRow = row();
+        dataRow.addView(button("RESET SETTINGS", Skin.PANEL, Skin.PANEL, Skin.CREAM,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    confirmReset();
+                }
+            }));
+        dataRow.addView(button("CLEAR VERSIONS", Skin.PANEL, Skin.PANEL, Skin.CREAM,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    Installed.clear(host);
+                    host.toast("Recorded versions cleared");
+                    fill();
+                }
+            }), spaced());
+        dataCard.addView(dataRow);
+
+        LinearLayout dataRow2 = row();
+        dataRow2.addView(button("CLEAR STARS", Skin.PANEL, Skin.PANEL, Skin.CREAM,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    Faves.clear(host);
+                    host.toast("Every star cleared");
+                    fill();
+                }
+            }));
+        dataRow2.addView(button("UNHIDE ALL", Skin.PANEL, Skin.PANEL, Skin.CREAM,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    Hidden.clear(host);
+                    host.toast("Hidden mods are visible again");
+                    fill();
+                }
+            }), spaced());
+        dataRow2.addView(button("CLEAR NOTES", Skin.PANEL, Skin.PANEL, Skin.CREAM,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    Notes.clear(host);
+                    host.toast("Every note cleared");
+                    fill();
+                }
+            }), spaced());
+        LinearLayout.LayoutParams dataParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dataParams.setMargins(0, skin.dp(7), 0, 0);
+        dataCard.addView(dataRow2, dataParams);
+        root.addView(dataCard, block());
 
         // ---- reporting
         LinearLayout reportCard = card("BUG REPORTS", "Device info, log and errors go to GitHub.");
@@ -378,6 +469,24 @@ final class SetupPage extends Page {
             .show();
     }
 
+    private void confirmReset() {
+        new AlertDialog.Builder(host)
+            .setTitle("Reset settings?")
+            .setMessage("Turns every feature and switch back to its default and forgets the shop's sort "
+                + "and source. Mods, stars, notes and recorded versions stay.")
+            .setPositiveButton("Reset", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    Prefs.reset(host);
+                    Features.reset(host);
+                    fill();
+                    host.toast("Settings reset");
+                }
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
     private void describeProblem() {
         final EditText input = new EditText(host);
         input.setHint("What happened? Steps, mod name, what you expected\u2026");
@@ -433,6 +542,14 @@ final class SetupPage extends Page {
         accessText.setTextColor(target.ready() ? Skin.META : Skin.RED_DEEP);
 
         autoText.setText("AUTO-REPORT CRASHES  " + (Report.autoEnabled(host) ? "ON" : "OFF"));
+        if (featuresText != null) {
+            featuresText.setText(Features.summary(host) + "\n" + Faves.count(host) + " starred · "
+                + Hidden.count(host) + " hidden · " + Notes.count(host) + " notes · "
+                + Installed.count(host) + " version records");
+        }
+        if (installsText != null) {
+            installsText.setText("RUNNING AT ONCE  " + Prefs.parallel(host));
+        }
         deviceText.setText(Device.full(host) + "\nlog: "
             + (Logs.file() == null ? "-" : Logs.file().getAbsolutePath()));
     }

@@ -54,4 +54,13 @@ final class Faves {
         Logs.d("faves", (now ? "starred " : "unstarred ") + mod.key + " · " + mod.name);
         return now;
     }
+
+    static int count(Context context) {
+        return keys(context).size();
+    }
+
+    static void clear(Context context) {
+        prefs(context).edit().remove(KEY).apply();
+        Logs.d("faves", "cleared every star");
+    }
 }

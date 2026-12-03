@@ -33,7 +33,7 @@ import java.util.Set;
 /** Mod Deck shell: sidebar navigation, the rotating table, and the download queue. */
 public class MainActivity extends Activity implements Downloads.Listener {
 
-    static final String VERSION = "1.8.0";
+    static final String VERSION = "2.0.0";
     private static final int REQUEST_FOLDER = 11;
     private static final int REQUEST_ARCHIVE = 12;
 
@@ -45,6 +45,8 @@ public class MainActivity extends Activity implements Downloads.Listener {
         {"downloads", "\u25BC", "DOWNLOADS"},
         {"setup", "\u2666", "SETUP"},
         {"logs", "\u2605", "LOGS"},
+        {"crash", "\u26A0", "CRASH"},
+        {"features", "\u2699", "FEATURES"},
     };
 
     private Skin skin;
@@ -103,9 +105,51 @@ public class MainActivity extends Activity implements Downloads.Listener {
         Work.ui(new Runnable() {
             @Override
             public void run() {
-                Update.check(MainActivity.this, true);
+                if (Features.on(MainActivity.this, Features.AUTO_UPDATE)) {
+                    Update.check(MainActivity.this, true);
+                }
             }
         }, 1600);
+        Work.ui(new Runnable() {
+            @Override
+            public void run() {
+                whatsNew();
+            }
+        }, 1200);
+    }
+
+    /** The changelog shown once after the app updates to a new version. */
+    private void whatsNew() {
+        if (!Features.on(this, Features.WHATS_NEW)) return;
+        if (VERSION.equals(Prefs.seenVersion(this))) return;
+        Prefs.setSeenVersion(this, VERSION);
+        Logs.d("app", "what's new for " + VERSION);
+        new AlertDialog.Builder(this)
+            .setTitle("Mod Deck " + VERSION + " is here")
+            .setMessage("Everything in the deck is now optional and switchable in FEATURES.\n\n"
+                + "\u2022 VERSIONS on every mod: install any published build, not just the newest.\n"
+                + "\u2022 The library remembers what it installed, shows the version and can ROLLBACK.\n"
+                + "\u2022 CHECK UPDATES scans your whole mod list.\n"
+                + "\u2022 MODS OFF parks everything for troubleshooting; BACKUP zips the folder.\n"
+                + "\u2022 CRASH reads a crash log and says what actually broke.\n"
+                + "\u2022 LOGS now opens Balatro's own game logs too.\n"
+                + "\u2022 Sort, shuffle, recent, hidden, notes, per-mod diagnosis, speed and time left.\n\n"
+                + Features.summary(this) + " — change any of it in FEATURES.")
+            .setPositiveButton("Open FEATURES", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    show("features");
+                }
+            })
+            .setNegativeButton("Close", null)
+            .show();
+    }
+
+    /** Drops every cached page so feature switches take effect the next time one opens. */
+    void clearPages() {
+        Page keep = pages.get("features");
+        pages.clear();
+        if (keep != null) pages.put("features", keep);
     }
 
     @Override
@@ -174,8 +218,8 @@ public class MainActivity extends Activity implements Downloads.Listener {
         for (int i = 0; i < NAV.length; i++) {
             LinearLayout button = railButton(NAV[i][0], NAV[i][1], NAV[i][2]);
             LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, skin.dp(46));
-            params.setMargins(0, 0, 0, skin.dp(4));
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, skin.dp(42));
+            params.setMargins(0, 0, 0, skin.dp(3));
             rail.addView(button, params);
             railButtons.put(NAV[i][0], button);
         }
@@ -266,6 +310,8 @@ public class MainActivity extends Activity implements Downloads.Listener {
         if ("downloads".equals(id)) return new DownloadsPage(this);
         if ("setup".equals(id)) return new SetupPage(this);
         if ("logs".equals(id)) return new LogsPage(this);
+        if ("crash".equals(id)) return new CrashPage(this);
+        if ("features".equals(id)) return new FeaturesPage(this);
         return new ShopPage(this);
     }
 
@@ -317,6 +363,38 @@ public class MainActivity extends Activity implements Downloads.Listener {
 
     void toast(String message) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    /** Sends plain text to whatever the user wants (a mod link, diagnostics). */
+    void share(String text) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_SEND);
+            intent.setType("text/plain");
+            intent.putExtra(Intent.EXTRA_TEXT, text);
+            startActivity(Intent.createChooser(intent, "Share"));
+        } catch (Exception error) {
+            Logs.e("app", "cannot share text", error);
+            toast("No app can share that");
+        }
+    }
+
+    /** Shares a backup zip through the same provider that hands out the update APK. */
+    void shareFile(File file) {
+        if (file == null || !file.isFile()) {
+            toast("That file is gone");
+            return;
+        }
+        try {
+            Uri uri = ApkProvider.uriFor(this, file);
+            Intent intent = new Intent(Intent.ACTION_SEND);
+            intent.setType("application/zip");
+            intent.putExtra(Intent.EXTRA_STREAM, uri);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(intent, "Share backup"));
+        } catch (Exception error) {
+            Logs.e("app", "cannot share " + file.getName(), error);
+            toast("No app can share that file");
+        }
     }
 
     void openUrl(String url) {
@@ -549,12 +627,13 @@ public class MainActivity extends Activity implements Downloads.Listener {
                     });
                 }
             })
-            .setNeutralButton("View log", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    show("logs");
-                }
-            })
+            .setNeutralButton(Features.on(this, Features.CRASH) ? "Explain" : "View log",
+                new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        show(Features.on(MainActivity.this, Features.CRASH) ? "crash" : "logs");
+                    }
+                })
             .setNegativeButton("Not now", new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {

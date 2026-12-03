@@ -166,6 +166,11 @@ final class DownloadsPage extends Page implements Downloads.Listener {
             String detail = task.detail == null ? "" : task.detail;
             if (task.total > 0 && (task.state == Downloads.DOWNLOADING)) {
                 detail = detail + "\n" + Downloads.size(task.bytes) + " / " + Downloads.size(task.total);
+                if (Features.on(host, Features.ETA)) {
+                    if (task.speed > 0) detail += " · " + Downloads.size(task.speed) + "/s";
+                    long eta = task.etaSeconds();
+                    if (eta >= 0) detail += " · " + Downloads.time(eta) + " left";
+                }
             }
             row.detail.setText(detail);
             row.bar.setProgress(task.state == Downloads.DONE ? 100 : Math.max(0, task.percent));
@@ -210,7 +215,7 @@ final class DownloadsPage extends Page implements Downloads.Listener {
                 @Override
                 public void onClick(View view) {
                     if (task.update != null) Downloads.enqueueUpdate(task.update);
-                    else if (task.mod != null) Downloads.enqueueMod(task.mod);
+                    else if (task.mod != null) Downloads.enqueueMod(task.mod, task.release);
                     else if (task.archive != null) Downloads.enqueueArchive(task.archive, task.title);
                 }
             }));

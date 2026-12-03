@@ -49,8 +49,12 @@ final class ShopPage extends Page implements Downloads.Listener {
     private final Set<String> installedNames = new HashSet<String>();
     private final Map<String, Downloads.Task> installs = new HashMap<String, Downloads.Task>();
     private final Set<String> faveKeys = new HashSet<String>();
+    private final Set<String> hiddenKeys = new HashSet<String>();
+    private final Set<String> recentKeys = new HashSet<String>();
     private boolean favesOnly;
     private boolean installedOnly;
+    private boolean hiddenOnly;
+    private boolean recentOnly;
     private String chipSignature = "";
 
     private String source = Mod.SOURCE_GAMEBANANA;
@@ -73,6 +77,7 @@ final class ShopPage extends Page implements Downloads.Listener {
     private TextView footerLabel;
     private View footer;
     private TextView countLabel;
+    private TextView sortChip;
 
     private final Runnable searchDebounce = new Runnable() {
         @Override
@@ -87,6 +92,7 @@ final class ShopPage extends Page implements Downloads.Listener {
 
     ShopPage(MainActivity host) {
         super(host);
+        source = Prefs.defaultSource(host);
         build();
     }
 
@@ -110,6 +116,23 @@ final class ShopPage extends Page implements Downloads.Listener {
 
         countLabel = skin.text("", 9, Skin.MUTED, true);
         header.addView(countLabel);
+
+        sortChip = skin.chip("", false);
+        sortChip.setTextSize(8);
+        sortChip.setVisibility(View.GONE);
+        sortChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                String next = Prefs.nextSort(Prefs.sort(host));
+                Prefs.setSort(host, next);
+                host.toast("Sort: " + Prefs.sortName(next));
+                refresh();
+            }
+        });
+        LinearLayout.LayoutParams sortParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sortParams.setMargins(skin.dp(7), 0, 0, 0);
+        header.addView(sortChip, sortParams);
         root.addView(header);
 
         LinearLayout tabs = new LinearLayout(host);
@@ -293,24 +316,42 @@ final class ShopPage extends Page implements Downloads.Listener {
         }
         faveKeys.clear();
         faveKeys.addAll(Faves.keys(host));
+        hiddenKeys.clear();
+        hiddenKeys.addAll(Hidden.keys(host));
+        recentKeys.clear();
+        long cutoff = System.currentTimeMillis() - 14L * 24 * 60 * 60 * 1000;
+        for (Installed.Entry entry : Installed.all(host)) {
+            if (entry.when >= cutoff) recentKeys.add(entry.key);
+        }
 
         shown.clear();
         List<Mod> pool = pool();
         String needle = query.toLowerCase(Locale.US);
         for (Mod mod : pool) {
+            boolean hidden = hiddenKeys.contains(mod.key);
+            if (hiddenOnly && !hidden) continue;
+            if (!hiddenOnly && hidden) continue;
             if (!ALL.equals(category) && !category.equalsIgnoreCase(mod.category)) continue;
             if (favesOnly && !faveKeys.contains(mod.key)) continue;
             if (installedOnly && !installed(mod)) continue;
+            if (recentOnly && !recentKeys.contains(mod.key)) continue;
             if (needle.length() > 0 && !matches(mod, needle)) continue;
             shown.add(mod);
         }
+        sortShown();
         adapter.notifyDataSetChanged();
         updateCounts();
+        sortChip.setVisibility(Features.on(host, Features.SORTING) ? View.VISIBLE : View.GONE);
+        sortChip.setText("SORT " + Prefs.sortName(Prefs.sort(host)));
         if (shown.isEmpty()) {
             if (favesOnly) {
                 empty.setText("No favourites in this source yet.\nTap the \u2606 beside any mod to keep it here.");
             } else if (installedOnly) {
                 empty.setText("Nothing from this source is installed yet.");
+            } else if (recentOnly) {
+                empty.setText("Nothing installed in the last two weeks.\nInstall a mod and it shows up here.");
+            } else if (hiddenOnly) {
+                empty.setText("No hidden mods.\nOpen a mod's details and tap HIDE to keep it out of the list.");
             } else if (Mod.SOURCE_GITHUB.equals(source)) {
                 empty.setText("Search GitHub for a Balatro mod, e.g. \u201cCryptid\u201d.");
             } else if (loading || tsLoading) {
@@ -321,6 +362,38 @@ final class ShopPage extends Page implements Downloads.Listener {
         }
         rebuildChips();
         updateFooter();
+    }
+
+    /** Applies the SORT pill: source order, A-Z, installed first or by author. */
+    private void sortShown() {
+        String sort = Features.on(host, Features.SORTING) ? Prefs.sort(host) : Prefs.SORT_DEFAULT;
+        if (Prefs.SORT_DEFAULT.equals(sort)) return;
+        if (Prefs.SORT_NAME.equals(sort)) {
+            Collections.sort(shown, new java.util.Comparator<Mod>() {
+                @Override
+                public int compare(Mod left, Mod right) {
+                    return left.name.compareToIgnoreCase(right.name);
+                }
+            });
+        } else if (Prefs.SORT_AUTHOR.equals(sort)) {
+            Collections.sort(shown, new java.util.Comparator<Mod>() {
+                @Override
+                public int compare(Mod left, Mod right) {
+                    String author = left.author == null ? "" : left.author;
+                    return author.compareToIgnoreCase(right.author == null ? "" : right.author);
+                }
+            });
+        } else if (Prefs.SORT_INSTALLED.equals(sort)) {
+            Collections.sort(shown, new java.util.Comparator<Mod>() {
+                @Override
+                public int compare(Mod left, Mod right) {
+                    boolean one = installed(left);
+                    boolean two = installed(right);
+                    if (one == two) return 0;
+                    return one ? -1 : 1;
+                }
+            });
+        }
     }
 
     /** Matches name, author, category, description and the repository/folder name. */
@@ -385,14 +458,26 @@ final class ShopPage extends Page implements Downloads.Listener {
 
         // The chips only change when the catalogue or the active filter does, so a keystroke
         // no longer rebuilds every chip view.
-        StringBuilder key = new StringBuilder().append(favesOnly).append(installedOnly).append(category);
+        StringBuilder key = new StringBuilder().append(favesOnly).append(installedOnly)
+            .append(recentOnly).append(hiddenOnly).append(category)
+            .append(Features.on(host, Features.SHUFFLE)).append(Features.on(host, Features.RECENT))
+            .append(Features.on(host, Features.HIDDEN));
         for (String name : names) key.append('|').append(name);
         if (key.toString().equals(chipSignature)) return;
         chipSignature = key.toString();
 
         chipRow.removeAllViews();
-        chipRow.addView(filterChip("\u2605 FAVES", favesOnly, true), chipParams(0));
-        chipRow.addView(filterChip("\u2713 INSTALLED", installedOnly, false), chipParams(6));
+        chipRow.addView(filterChip("\u2605 FAVES", favesOnly, "faves"), chipParams(0));
+        chipRow.addView(filterChip("\u2713 INSTALLED", installedOnly, "installed"), chipParams(6));
+        if (Features.on(host, Features.RECENT)) {
+            chipRow.addView(filterChip("\u21BB RECENT", recentOnly, "recent"), chipParams(6));
+        }
+        if (Features.on(host, Features.HIDDEN)) {
+            chipRow.addView(filterChip("\u2716 HIDDEN", hiddenOnly, "hidden"), chipParams(6));
+        }
+        if (Features.on(host, Features.SHUFFLE)) {
+            chipRow.addView(shuffleChip(), chipParams(6));
+        }
         if (categories) {
             chipRow.addView(chip("ALL", ALL.equals(category)), chipParams(6));
             for (String name : names) {
@@ -402,16 +487,38 @@ final class ShopPage extends Page implements Downloads.Listener {
         }
     }
 
-    /** The two stateful filters that sit in front of the category chips. */
-    private TextView filterChip(String label, boolean active, final boolean faves) {
+    /** The stateful filters that sit in front of the category chips. */
+    private TextView filterChip(String label, boolean active, final String id) {
         TextView view = skin.chip(label, active);
         view.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (faves) favesOnly = !favesOnly;
-                else installedOnly = !installedOnly;
-                Logs.d("shop", "filter faves=" + favesOnly + " installed=" + installedOnly);
+                if ("faves".equals(id)) favesOnly = !favesOnly;
+                else if ("installed".equals(id)) installedOnly = !installedOnly;
+                else if ("recent".equals(id)) recentOnly = !recentOnly;
+                else hiddenOnly = !hiddenOnly;
+                Logs.d("shop", "filter faves=" + favesOnly + " installed=" + installedOnly
+                    + " recent=" + recentOnly + " hidden=" + hiddenOnly);
                 refresh();
+            }
+        });
+        return view;
+    }
+
+    /** A chip that opens a random mod from what is on screen. */
+    private TextView shuffleChip() {
+        TextView view = skin.chip("\u2660 SHUFFLE", false);
+        view.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                List<Mod> pool = shown.isEmpty() ? pool() : shown;
+                if (pool.isEmpty()) {
+                    host.toast("Nothing to shuffle yet");
+                    return;
+                }
+                Mod pick = pool.get(new java.util.Random().nextInt(pool.size()));
+                Logs.d("shop", "shuffle picked " + pick.name);
+                details(pick);
             }
         });
         return view;
@@ -618,17 +725,33 @@ final class ShopPage extends Page implements Downloads.Listener {
      * Several installs can be queued at once; each one shows its own progress in DOWNLOADS.
      */
     private void install(final Mod mod) {
+        install(mod, null);
+    }
+
+    /** Installs the newest file, or one chosen version when a release is passed in. */
+    private void install(final Mod mod, final Versions.Release release) {
         if (!host.ensureAccess()) return;
         Downloads.Task running = installs.get(mod.key);
         if (running != null && !running.finished()) {
             host.toast(mod.name + " is already installing");
             return;
         }
-        installs.put(mod.key, Downloads.enqueueMod(mod));
-        Logs.d("install", "queued " + mod.source + " " + mod.key + " · " + mod.name);
+        installs.put(mod.key, Downloads.enqueueMod(mod, release));
+        Logs.d("install", "queued " + mod.source + " " + mod.key + " · " + mod.name
+            + (release == null ? "" : " · " + release.label));
         // Stay in the shop: the card shows the progress instead of sending you to DOWNLOADS.
-        host.toast("Installing " + mod.name);
+        host.toast(release == null ? "Installing " + mod.name
+            : "Installing " + mod.name + " " + Versions.clean(release.label));
         updateRows();
+    }
+
+    private void versions(final Mod mod) {
+        VersionsDialog.show(host, mod, new VersionsDialog.Listener() {
+            @Override
+            public void install(Mod target, Versions.Release release) {
+                install(target, release);
+            }
+        });
     }
 
     private void details(final Mod mod) {
@@ -643,25 +766,94 @@ final class ShopPage extends Page implements Downloads.Listener {
         body.append("\nInstalls into:\n").append(host.target().label())
             .append("\n(").append(host.target().mode()).append(")");
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(host);
-        builder.setTitle(mod.name);
-        builder.setMessage(body.toString());
-        builder.setPositiveButton("Install", new DialogInterface.OnClickListener() {
+        final LinearLayout panel = new LinearLayout(host);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(skin.dp(16), skin.dp(12), skin.dp(16), skin.dp(2));
+        TextView text = skin.body(body.toString());
+        text.setTextSize(10.5f);
+        panel.addView(text);
+
+        final AlertDialog dialog = new AlertDialog.Builder(host)
+            .setTitle(mod.name)
+            .setView(panel)
+            .setNegativeButton("Close", null)
+            .create();
+
+        LinearLayout actions = new LinearLayout(host);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, skin.dp(12), 0, 0);
+        actions.addView(action("INSTALL", Skin.RED, Skin.RED_DEEP, Skin.CREAM, new View.OnClickListener() {
             @Override
-            public void onClick(DialogInterface dialog, int which) {
+            public void onClick(View view) {
+                dialog.dismiss();
                 install(mod);
             }
-        });
-        builder.setNegativeButton("Close", null);
-        if (mod.pageUrl != null && mod.pageUrl.startsWith("http")) {
-            builder.setNeutralButton("Page", new DialogInterface.OnClickListener() {
+        }));
+        if (Features.on(host, Features.VERSIONS)) {
+            actions.addView(action("VERSIONS", Skin.GOLD, Skin.GOLD_DEEP, Skin.INK, new View.OnClickListener() {
                 @Override
-                public void onClick(DialogInterface dialog, int which) {
+                public void onClick(View view) {
+                    dialog.dismiss();
+                    versions(mod);
+                }
+            }), spaced());
+        }
+        if (Features.on(host, Features.SHARE)) {
+            actions.addView(action("SHARE", Skin.PANEL, Skin.PANEL, Skin.CREAM, new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    dialog.dismiss();
+                    host.share(mod.name
+                        + (mod.version != null && mod.version.length() > 0 ? " v" + mod.version : "")
+                        + " (" + skin.sourceName(mod.source) + ")"
+                        + (mod.pageUrl != null ? "\n" + mod.pageUrl : ""));
+                }
+            }), spaced());
+        }
+        if (Features.on(host, Features.HIDDEN)) {
+            final boolean hidden = Hidden.has(host, mod.key);
+            actions.addView(action(hidden ? "UNHIDE" : "HIDE", Skin.PANEL, Skin.PANEL,
+                hidden ? Skin.GOLD : Skin.CREAM, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        boolean now = Hidden.toggle(host, mod);
+                        host.toast(now ? "Hidden " + mod.name : "Unhidden " + mod.name);
+                        dialog.dismiss();
+                        refresh();
+                    }
+                }), spaced());
+        }
+        if (mod.pageUrl != null && mod.pageUrl.startsWith("http")) {
+            actions.addView(action("PAGE", Skin.PANEL, Skin.PANEL, Skin.CREAM, new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    dialog.dismiss();
                     host.openUrl(mod.pageUrl);
                 }
-            });
+            }), spaced());
         }
-        builder.show();
+
+        HorizontalScrollView actionScroll = new HorizontalScrollView(host);
+        actionScroll.setHorizontalScrollBarEnabled(false);
+        actionScroll.addView(actions);
+        panel.addView(actionScroll);
+        dialog.show();
+    }
+
+    private TextView action(String label, int top, int bottom, int color, View.OnClickListener listener) {
+        TextView view = skin.pill(label, top, bottom, color);
+        view.setTextSize(8);
+        view.setPadding(skin.dp(9), skin.dp(8), skin.dp(9), skin.dp(8));
+        if (top == Skin.PANEL) view.setBackground(skin.box(Skin.PANEL, Skin.PANEL, 8, 2, Skin.PANEL_EDGE));
+        view.setOnClickListener(listener);
+        return view;
+    }
+
+    private LinearLayout.LayoutParams spaced() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.setMargins(skin.dp(6), 0, 0, 0);
+        return params;
     }
 
     // ------------------------------------------------------------- adapter
@@ -807,9 +999,21 @@ final class ShopPage extends Page implements Downloads.Listener {
                     details(mod);
                 }
             });
+            row.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View view) {
+                    if (Features.on(host, Features.VERSIONS)) versions(mod);
+                    else details(mod);
+                    return true;
+                }
+            });
+
+            boolean thumbs = Features.on(host, Features.THUMBS);
+            holder.thumb.setVisibility(thumbs ? View.VISIBLE : View.GONE);
+            holder.stat.setVisibility(Features.on(host, Features.COMPACT) ? View.GONE : View.VISIBLE);
 
             holder.thumb.setTag(mod.thumbUrl);
-            if (mod.thumbUrl != null && mod.thumbUrl.length() > 0) {
+            if (thumbs && mod.thumbUrl != null && mod.thumbUrl.length() > 0) {
                 loadThumb(mod.thumbUrl, holder.thumb);
             } else {
                 holder.thumb.setImageBitmap(null);
