@@ -195,19 +195,13 @@ final class LogsPage extends Page {
                     Logs.e("diag", "Thunderstore failed", error);
                 }
 
-                File dir = host.modsDir();
-                Logs.d("diag", "mods dir " + dir.getAbsolutePath() + " exists=" + dir.isDirectory()
-                    + " access=" + ModsFolder.hasAccess());
-                File probe = new File(dir, ".moddeck-probe");
-                boolean wrote = false;
-                try {
-                    if (!dir.isDirectory()) dir.mkdirs();
-                    wrote = probe.createNewFile() || probe.exists();
-                } catch (Exception error) {
-                    Logs.e("diag", "cannot write into the Mods folder", error);
-                }
+                ModsTarget target = host.target();
+                Logs.d("diag", "mods " + target.label() + " · " + target.mode()
+                    + " · ready=" + target.ready()
+                    + " · all-files=" + ModsFolder.hasAccess()
+                    + " · modded build=" + Game.installed(host, Game.MODDED));
+                boolean wrote = target.probe();
                 Logs.d("diag", "write test " + (wrote ? "ok" : "FAILED"));
-                Probe.delete(probe);
 
                 Logs.d("diag", "packages seen " + host.detectedBuilds());
                 Logs.d("diag", "free heap " + (Runtime.getRuntime().freeMemory() / (1024 * 1024)) + " MB");
@@ -222,13 +216,4 @@ final class LogsPage extends Page {
         });
     }
 
-    private static final class Probe {
-        static void delete(File file) {
-            try {
-                if (file != null && file.exists()) file.delete();
-            } catch (Exception ignored) {
-                // best effort
-            }
-        }
-    }
 }
