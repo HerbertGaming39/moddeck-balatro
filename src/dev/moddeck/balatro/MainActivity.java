@@ -27,7 +27,7 @@ import java.util.Map;
 /** Mod Deck shell: sidebar navigation plus the page area. */
 public class MainActivity extends Activity {
 
-    static final String VERSION = "1.3";
+    static final String VERSION = "1.3.1";
 
     private static final String[][] NAV = {
         {"shop", "\u2660", "SHOP"},
