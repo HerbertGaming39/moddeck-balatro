@@ -35,6 +35,8 @@ final class Downloads {
         final int id;
         final Mod mod;
         final Update.Info update;
+        /** A zip picked from the phone's storage, or null for a catalogue install. */
+        final File archive;
         final String title;
         final String subtitle;
 
@@ -51,8 +53,18 @@ final class Downloads {
             this.id = id;
             this.mod = mod;
             this.update = update;
+            this.archive = null;
             this.title = update != null ? "UPDATE " + update.version : mod.name;
             this.subtitle = update != null ? "in-app update" : skinSource(mod);
+        }
+
+        Task(int id, File archive, String label) {
+            this.id = id;
+            this.mod = null;
+            this.update = null;
+            this.archive = archive;
+            this.title = label;
+            this.subtitle = "from this phone";
         }
 
         private static String skinSource(Mod mod) {
@@ -125,6 +137,20 @@ final class Downloads {
             queue.addLast(task);
         }
         Logs.d("downloads", "queued " + mod.name + " (" + mod.source + ")");
+        pump();
+        changed();
+        return task;
+    }
+
+    /** Installs a zip the user picked from storage, through the same queue as the shop. */
+    static Task enqueueArchive(File archive, String label) {
+        Task task;
+        synchronized (Downloads.class) {
+            task = new Task(nextId++, archive, label == null || label.length() == 0 ? "picked.zip" : label);
+            tasks.add(0, task);
+            queue.addLast(task);
+        }
+        Logs.d("downloads", "queued local file " + label + " (" + archive.length() + " bytes)");
         pump();
         changed();
         return task;
@@ -238,6 +264,10 @@ final class Downloads {
     }
 
     private static void runMod(Task task) throws Exception {
+        if (task.archive != null) {
+            installArchive(task);
+            return;
+        }
         Mod mod = task.mod;
         task.state = RESOLVING;
         task.detail = "looking up the download";
@@ -279,6 +309,24 @@ final class Downloads {
         } finally {
             archive.delete();
         }
+    }
+
+    /** Unpacks a zip that is already on the phone; no download, no lookup. */
+    private static void installArchive(Task task) throws Exception {
+        File archive = task.archive;
+        if (!archive.isFile()) throw new IOException("That file is gone — pick it again");
+        task.state = INSTALLING;
+        task.percent = 0;
+        task.detail = "unpacking " + archive.getName();
+        changed();
+        Installer.Result result = Installer.install(ModsTarget.resolve(app), archive, task.title,
+            installSink(task));
+        task.message = task.title + " → Mods/" + result.folder;
+        task.detail = result.files + (result.files == 1 ? " file written" : " files written");
+        ModsTarget.invalidate();
+        archive.delete();
+        Logs.d("downloads", "installed local file " + task.title + " → Mods/" + result.folder
+            + " (" + result.files + " files)");
     }
 
     private static void runUpdate(Task task) throws Exception {

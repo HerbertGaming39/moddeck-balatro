@@ -18,6 +18,10 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -29,8 +33,9 @@ import java.util.Set;
 /** Mod Deck shell: sidebar navigation, the rotating table, and the download queue. */
 public class MainActivity extends Activity implements Downloads.Listener {
 
-    static final String VERSION = "1.7.0";
+    static final String VERSION = "1.8.0";
     private static final int REQUEST_FOLDER = 11;
+    private static final int REQUEST_ARCHIVE = 12;
 
     private static final String[][] NAV = {
         {"shop", "\u2660", "SHOP"},
@@ -401,9 +406,93 @@ public class MainActivity extends Activity implements Downloads.Listener {
         return new File(ModsFolder.storageRoot(), "Android/data/" + pkg + "/files/save").getAbsolutePath();
     }
 
+    // ------------------------------------------------------ local mod zip
+
+    /** Lets the user install a zip that is already on the phone, no download needed. */
+    void pickArchive() {
+        if (!ensureAccess()) return;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQUEST_ARCHIVE);
+        } catch (Exception error) {
+            Logs.e("import", "cannot open the file picker", error);
+            toast("No file picker on this device");
+        }
+    }
+
+    /** Copies the picked document into the cache, then hands it to the install queue. */
+    private void handlePickedArchive(int resultCode, Intent data) {
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            Logs.d("import", "file picker cancelled");
+            return;
+        }
+        final Uri uri = data.getData();
+        final String name = displayName(uri);
+        toast("Reading " + name + "…");
+        Logs.d("import", "picked " + uri + " · " + name);
+        Work.io(new Runnable() {
+            @Override
+            public void run() {
+                File copy = new File(getCacheDir(), "import-" + System.currentTimeMillis() + ".zip");
+                try {
+                    InputStream in = getContentResolver().openInputStream(uri);
+                    if (in == null) throw new IOException("that file cannot be read");
+                    OutputStream out = new FileOutputStream(copy);
+                    try {
+                        byte[] buffer = new byte[65536];
+                        int read;
+                        while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+                        out.flush();
+                    } finally {
+                        in.close();
+                        out.close();
+                    }
+                    if (copy.length() < 64) throw new IOException("that file is empty");
+                    Downloads.enqueueArchive(copy, name);
+                    Logs.d("import", "queued " + name + " (" + copy.length() + " bytes)");
+                } catch (final Exception error) {
+                    copy.delete();
+                    Logs.e("import", "cannot read the picked file", error);
+                    Work.ui(new Runnable() {
+                        @Override
+                        public void run() {
+                            String reason = error.getMessage();
+                            toast("Could not read that file — "
+                                + (reason == null || reason.length() == 0 ? "try another one" : reason));
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    private String displayName(Uri uri) {
+        String name = null;
+        android.database.Cursor cursor = null;
+        try {
+            cursor = getContentResolver().query(uri, null, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                int column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (column >= 0) name = cursor.getString(column);
+            }
+        } catch (Exception error) {
+            Logs.d("import", "no display name for " + uri + " · " + error);
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        if (name == null || name.length() == 0) name = uri.getLastPathSegment();
+        return name == null || name.length() == 0 ? "picked.zip" : name;
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_ARCHIVE) {
+            handlePickedArchive(resultCode, data);
+            return;
+        }
         if (requestCode != REQUEST_FOLDER) return;
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             Logs.d("folder", "picker cancelled");

@@ -48,6 +48,9 @@ final class ShopPage extends Page implements Downloads.Listener {
     private final Set<String> loadingThumbs = new HashSet<String>();
     private final Set<String> installedNames = new HashSet<String>();
     private final Map<String, Downloads.Task> installs = new HashMap<String, Downloads.Task>();
+    private final Set<String> faveKeys = new HashSet<String>();
+    private boolean favesOnly;
+    private boolean installedOnly;
     private String chipSignature = "";
 
     private String source = Mod.SOURCE_GAMEBANANA;
@@ -288,19 +291,27 @@ final class ShopPage extends Page implements Downloads.Listener {
         for (String name : host.installed()) {
             installedNames.add(name.toLowerCase(Locale.US));
         }
+        faveKeys.clear();
+        faveKeys.addAll(Faves.keys(host));
 
         shown.clear();
         List<Mod> pool = pool();
         String needle = query.toLowerCase(Locale.US);
         for (Mod mod : pool) {
             if (!ALL.equals(category) && !category.equalsIgnoreCase(mod.category)) continue;
+            if (favesOnly && !faveKeys.contains(mod.key)) continue;
+            if (installedOnly && !installed(mod)) continue;
             if (needle.length() > 0 && !matches(mod, needle)) continue;
             shown.add(mod);
         }
         adapter.notifyDataSetChanged();
         updateCounts();
         if (shown.isEmpty()) {
-            if (Mod.SOURCE_GITHUB.equals(source)) {
+            if (favesOnly) {
+                empty.setText("No favourites in this source yet.\nTap the \u2606 beside any mod to keep it here.");
+            } else if (installedOnly) {
+                empty.setText("Nothing from this source is installed yet.");
+            } else if (Mod.SOURCE_GITHUB.equals(source)) {
                 empty.setText("Search GitHub for a Balatro mod, e.g. \u201cCryptid\u201d.");
             } else if (loading || tsLoading) {
                 empty.setText("Loading\u2026");
@@ -354,11 +365,6 @@ final class ShopPage extends Page implements Downloads.Listener {
             Integer previous = counts.get(value);
             counts.put(value, previous == null ? 1 : previous + 1);
         }
-        if (counts.size() < 2) {
-            chipScroll.setVisibility(View.GONE);
-            category = ALL;
-            return;
-        }
         chipScroll.setVisibility(View.VISIBLE);
 
         List<String> names = new ArrayList<String>(counts.keySet());
@@ -371,20 +377,44 @@ final class ShopPage extends Page implements Downloads.Listener {
         });
         if (names.size() > 9) names = new ArrayList<String>(names.subList(0, 9));
         if (!ALL.equals(category) && !counts.containsKey(category)) category = ALL;
+        boolean categories = counts.size() > 1;
+        if (!categories) {
+            category = ALL;
+            names = new ArrayList<String>();
+        }
 
         // The chips only change when the catalogue or the active filter does, so a keystroke
         // no longer rebuilds every chip view.
-        StringBuilder key = new StringBuilder(category);
+        StringBuilder key = new StringBuilder().append(favesOnly).append(installedOnly).append(category);
         for (String name : names) key.append('|').append(name);
         if (key.toString().equals(chipSignature)) return;
         chipSignature = key.toString();
 
         chipRow.removeAllViews();
-        chipRow.addView(chip("ALL", ALL.equals(category)), chipParams(0));
-        for (String name : names) {
-            chipRow.addView(chip(name.toUpperCase(Locale.US), name.equalsIgnoreCase(category)),
-                chipParams(6));
+        chipRow.addView(filterChip("\u2605 FAVES", favesOnly, true), chipParams(0));
+        chipRow.addView(filterChip("\u2713 INSTALLED", installedOnly, false), chipParams(6));
+        if (categories) {
+            chipRow.addView(chip("ALL", ALL.equals(category)), chipParams(6));
+            for (String name : names) {
+                chipRow.addView(chip(name.toUpperCase(Locale.US), name.equalsIgnoreCase(category)),
+                    chipParams(6));
+            }
         }
+    }
+
+    /** The two stateful filters that sit in front of the category chips. */
+    private TextView filterChip(String label, boolean active, final boolean faves) {
+        TextView view = skin.chip(label, active);
+        view.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (faves) favesOnly = !favesOnly;
+                else installedOnly = !installedOnly;
+                Logs.d("shop", "filter faves=" + favesOnly + " installed=" + installedOnly);
+                refresh();
+            }
+        });
+        return view;
     }
 
     private LinearLayout.LayoutParams chipParams(int leftMargin) {
@@ -643,6 +673,7 @@ final class ShopPage extends Page implements Downloads.Listener {
         TextView meta;
         TextView stat;
         TextView install;
+        TextView star;
         View stripe;
     }
 
@@ -686,6 +717,10 @@ final class ShopPage extends Page implements Downloads.Listener {
         texts.addView(meta);
         texts.addView(stat);
 
+        TextView star = skin.text("\u2606", 17, Skin.GOLD_DEEP, false);
+        star.setGravity(Gravity.CENTER);
+        star.setPadding(skin.dp(6), 0, skin.dp(6), 0);
+
         TextView install = skin.pill("INSTALL", Skin.RED, Skin.RED_DEEP, Skin.CREAM);
         install.setTextSize(8.5f);
         install.setPadding(skin.dp(9), skin.dp(8), skin.dp(9), skin.dp(8));
@@ -693,6 +728,7 @@ final class ShopPage extends Page implements Downloads.Listener {
         card.addView(stripe);
         card.addView(thumb);
         card.addView(texts);
+        card.addView(star);
         card.addView(install);
         wrap.addView(card, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -704,6 +740,7 @@ final class ShopPage extends Page implements Downloads.Listener {
         holder.meta = meta;
         holder.stat = stat;
         holder.install = install;
+        holder.star = star;
         wrap.setTag(holder);
         return wrap;
     }
@@ -742,6 +779,20 @@ final class ShopPage extends Page implements Downloads.Listener {
             stat.append(skin.sourceName(mod.source));
             if (installed(mod)) stat.append(" · \u2713 INSTALLED");
             holder.stat.setText(stat.toString());
+
+            final boolean fave = faveKeys.contains(mod.key);
+            holder.star.setText(fave ? "\u2605" : "\u2606");
+            holder.star.setTextColor(fave ? Skin.GOLD_DEEP : Skin.MUTED);
+            holder.star.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    boolean now = Faves.toggle(host, mod);
+                    faveKeys.clear();
+                    faveKeys.addAll(Faves.keys(host));
+                    host.toast(now ? "Starred " + mod.name : "Unstarred " + mod.name);
+                    refresh();
+                }
+            });
             paintInstall(holder, mod);
 
             holder.install.setOnClickListener(new View.OnClickListener() {

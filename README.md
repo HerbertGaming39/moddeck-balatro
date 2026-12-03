@@ -10,10 +10,14 @@ Built as a plain-Java Android app (no Gradle, no AndroidX): `aapt2 → javac →
   search and the Thunderstore package list, with category chips and instant search across name,
   author, category, description and repository name. Tapping INSTALL keeps you in the shop: the
   card's pill turns into live progress (`QUEUED`, `42%`, `UNZIP 80%`) and the header counts what is
-  running.
+  running. The ★ beside each card saves a mod, and the **★ FAVES** / **✓ INSTALLED** chips filter any
+  source down to your picks or to what is already in `Mods/`; stars are remembered between launches.
 - **DOWNLOADS** — the queue behind those installs, if you want to watch it. Two download at once,
   the rest wait, each row shows live bytes, percent and per-file install progress, and any task can
-  be cancelled, retried or reported. The app never blocks while a mod is being written.
+  be cancelled, retried or reported. **FROM FILE** installs a zip that is already on the phone (the
+  system file picker copies it into the app's cache, then it unpacks like any shop install), so a
+  mod downloaded in a browser does not need to be moved by hand. The app never blocks while a mod is
+  being written.
 
 Installs stream the archive from a temp file straight into `Mods/`, entry by entry, so a big mod is
 never held in memory twice and cannot run the app out of memory.

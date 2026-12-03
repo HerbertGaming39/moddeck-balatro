@@ -55,6 +55,19 @@ final class DownloadsPage extends Page implements Downloads.Listener {
         titles.addView(skin.section("\u2665 QUEUE"));
         header.addView(titles);
 
+        TextView fromFile = skin.pill("FROM FILE", Skin.GOLD, Skin.GOLD_DEEP, Skin.INK);
+        fromFile.setTextSize(8.5f);
+        fromFile.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                host.pickArchive();
+            }
+        });
+        LinearLayout.LayoutParams fromParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fromParams.setMargins(0, 0, skin.dp(6), 0);
+        header.addView(fromFile, fromParams);
+
         TextView clear = skin.pill("CLEAR DONE", Skin.PANEL, Skin.PANEL, Skin.CREAM);
         clear.setBackground(skin.box(Skin.PANEL, Skin.PANEL, 9, 2, Skin.PANEL_EDGE));
         clear.setTextSize(8.5f);
@@ -82,7 +95,7 @@ final class DownloadsPage extends Page implements Downloads.Listener {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         empty = skin.body("Nothing in the queue.\n\nTap INSTALL on any mod in SHOP — several at once "
-            + "is fine, they line up here.");
+            + "is fine, they line up here — or tap FROM FILE to install a zip already on your phone.");
         empty.setGravity(Gravity.CENTER);
         empty.setPadding(skin.dp(20), skin.dp(30), skin.dp(20), skin.dp(30));
         root.addView(empty);
@@ -198,6 +211,7 @@ final class DownloadsPage extends Page implements Downloads.Listener {
                 public void onClick(View view) {
                     if (task.update != null) Downloads.enqueueUpdate(task.update);
                     else if (task.mod != null) Downloads.enqueueMod(task.mod);
+                    else if (task.archive != null) Downloads.enqueueArchive(task.archive, task.title);
                 }
             }));
             if (task.message != null && task.message.length() > 0) {
