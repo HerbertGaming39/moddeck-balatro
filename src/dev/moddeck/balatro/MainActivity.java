@@ -14,6 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -33,12 +34,13 @@ import java.util.Set;
 /** Mod Deck shell: sidebar navigation, the rotating table, and the download queue. */
 public class MainActivity extends Activity implements Downloads.Listener {
 
-    static final String VERSION = "2.0.0";
+    static final String VERSION = "2.1.0";
     private static final int REQUEST_FOLDER = 11;
     private static final int REQUEST_ARCHIVE = 12;
 
     private static final String[][] NAV = {
         {"shop", "\u2660", "SHOP"},
+        {"random", "\u2684", "RANDOM"},
         {"library", "\u2663", "LIBRARY"},
         {"packs", "\u25A4", "PACKS"},
         {"play", "\u2665", "PLAY"},
@@ -133,7 +135,8 @@ public class MainActivity extends Activity implements Downloads.Listener {
                 + "\u2022 MODS OFF parks everything for troubleshooting; BACKUP zips the folder.\n"
                 + "\u2022 CRASH reads a crash log and says what actually broke.\n"
                 + "\u2022 LOGS now opens Balatro's own game logs too.\n"
-                + "\u2022 Sort, shuffle, recent, hidden, notes, per-mod diagnosis, speed and time left.\n\n"
+                + "\u2022 Sort, shuffle, recent, hidden, notes, per-mod diagnosis, speed and time left.\n"
+                + "\u2022 2.1: a RANDOM page that deals a chosen number of mods, with popularity min/max limits.\n\n"
                 + Features.summary(this) + " — change any of it in FEATURES.")
             .setPositiveButton("Open FEATURES", new DialogInterface.OnClickListener() {
                 @Override
@@ -215,17 +218,23 @@ public class MainActivity extends Activity implements Downloads.Listener {
 
         railButtons.clear();
         railLabels.clear();
+        // Ten screens no longer fit on every phone: the rail scrolls instead of clipping.
+        ScrollView navScroll = new ScrollView(this);
+        navScroll.setVerticalScrollBarEnabled(false);
+        LinearLayout navBox = new LinearLayout(this);
+        navBox.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < NAV.length; i++) {
             LinearLayout button = railButton(NAV[i][0], NAV[i][1], NAV[i][2]);
             LinearLayout.LayoutParams params =
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, skin.dp(42));
             params.setMargins(0, 0, 0, skin.dp(3));
-            rail.addView(button, params);
+            navBox.addView(button, params);
             railButtons.put(NAV[i][0], button);
         }
-
-        View spacer = new View(this);
-        rail.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
+        navScroll.addView(navBox, new ScrollView.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rail.addView(navScroll, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         TextView version = skin.text("v" + VERSION, 7.5f, Skin.MUTED, false);
         version.setGravity(Gravity.CENTER);
@@ -304,6 +313,7 @@ public class MainActivity extends Activity implements Downloads.Listener {
     }
 
     private Page create(String id) {
+        if ("random".equals(id)) return new RandomPage(this);
         if ("library".equals(id)) return new LibraryPage(this);
         if ("packs".equals(id)) return new PacksPage(this);
         if ("play".equals(id)) return new PlayPage(this);

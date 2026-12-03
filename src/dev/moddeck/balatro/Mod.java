@@ -1,5 +1,9 @@
 package dev.moddeck.balatro;
 
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 /** One mod as it appears in the list. */
 final class Mod {
 
@@ -35,6 +39,29 @@ final class Mod {
         this.thumbUrl = thumbUrl;
         this.gbId = gbId;
         this.repo = repo;
+    }
+
+    /**
+     * Rough popularity for the random draw's min/max limits: views on GameBanana, stars on
+     * GitHub, downloads on Thunderstore — whatever the source put in the stat line.
+     */
+    int popularity() {
+        if (stat == null || stat.length() == 0) return 0;
+        Matcher matcher = Pattern.compile("([0-9]+(?:\\.[0-9]+)?)\\s*([kKmM]?)").matcher(stat);
+        int best = 0;
+        while (matcher.find()) {
+            double value;
+            try {
+                value = Double.parseDouble(matcher.group(1));
+            } catch (Exception error) {
+                continue;
+            }
+            String suffix = matcher.group(2).toLowerCase(Locale.US);
+            if ("k".equals(suffix)) value *= 1000;
+            else if ("m".equals(suffix)) value *= 1000000;
+            if (value > best) best = (int) Math.min(Integer.MAX_VALUE, value);
+        }
+        return best;
     }
 
     String metaLine() {

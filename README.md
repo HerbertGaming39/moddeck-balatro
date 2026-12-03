@@ -1,4 +1,4 @@
-# Mod Deck 2.0
+# Mod Deck 2.1
 
 A Balatro-styled mod browser, installer and launcher for Android.
 
@@ -25,6 +25,8 @@ Built as a plain-Java Android app (no Gradle, no AndroidX): `aapt2 → javac →
   later (one zip, many mods, no PC needed).
 - **Notes, hidden mods, recent filter, shuffle, sort, per-mod diagnosis**, speed and time left on
   downloads, 1–3 simultaneous installs, two new colour decks.
+- **RANDOM (2.1)** — a page that deals random mods: choose 1–12 cards, the source, and a
+  popularity **MIN/MAX** (views, stars or downloads), plus skip installed / skip starred.
 
 Everything above is a switch in **FEATURES**, so any part can be turned off without losing data.
 
@@ -40,6 +42,8 @@ Everything above is a switch in **FEATURES**, so any part can be turned off with
 - **DOWNLOADS** — the queue. One to three installs run at once (SETUP → INSTALLS), each row shows
   live bytes, percent, speed and time left, and any task can be cancelled, retried or reported.
   **FROM FILE** installs a zip already on the phone.
+- **RANDOM** — deals 1–12 mods from the catalogue with popularity min/max limits, a source
+  choice, skip-installed / skip-starred, then INSTALL, VERSIONS or INFO on any card.
 - **LIBRARY** — what is in `Mods/` now: file count, recorded version, note, and buttons for
   VERSIONS, ROLLBACK, UPDATE, NOTE, REMOVE, plus MODS OFF/ON, DIAGNOSE, CHECK UPDATES and BACKUP.
 - **PACKS** — modpacks. Keep several sets ("QoL only", "Vanilla+", "Hard mode") and switch the
@@ -52,7 +56,7 @@ Everything above is a switch in **FEATURES**, so any part can be turned off with
   reporting to GitHub.
 - **CRASH** — the newest crash explained, a paste-a-log box, report, delete, and a link to the
   screen each cause needs.
-- **FEATURES** — 22 switches, grouped SHOP / LIBRARY / DOWNLOADS / LOGS / LOOK / APP.
+- **FEATURES** — 23 switches, grouped SHOP / LIBRARY / DOWNLOADS / LOGS / LOOK / APP.
 
 ## Features and their switches
 
@@ -63,6 +67,7 @@ Everything above is a switch in **FEATURES**, so any part can be turned off with
 | Compact cards | off | Tighter rows without the stats line |
 | Cover art | on | Load thumbnails (off saves data and memory) |
 | Shuffle | on | Open a random mod |
+| Random draw | on | A page that deals random mods with min/max popularity |
 | Hide mods | on | Hide from the shop, HIDDEN chip to manage |
 | Recent chip | on | Show what was installed in the last 14 days |
 | Share a mod | on | Share the page link or details |

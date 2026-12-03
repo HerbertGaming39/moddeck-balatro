@@ -35,6 +35,7 @@ final class Features {
     static final String COMPACT = "compact";
     static final String THUMBS = "thumbs";
     static final String SHUFFLE = "shuffle";
+    static final String RANDOM = "random_draw";
     static final String HIDDEN = "hidden";
     static final String RECENT = "recent";
     static final String SHARE = "share";
@@ -68,6 +69,8 @@ final class Features {
             "Load mod thumbnails. Off saves data and memory; the coloured stripe stays.", true),
         new Feature(SHUFFLE, "SHOP", "SHUFFLE",
             "A SHUFFLE button that opens a random mod from the current list.", true),
+        new Feature(RANDOM, "SHOP", "RANDOM DRAW",
+            "A RANDOM page that deals a chosen number of mods, with popularity min/max limits.", true),
         new Feature(HIDDEN, "SHOP", "HIDE MODS",
             "Hide a mod you never want (from its details), and a HIDDEN chip to bring it back.", true),
         new Feature(RECENT, "SHOP", "RECENT CHIP",
