@@ -2,8 +2,6 @@ package dev.moddeck.balatro;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -12,7 +10,7 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-/** Unpacks a mod archive into the Mods folder. */
+/** Unpacks a mod archive into the Mods folder (plain path or granted system folder). */
 final class Installer {
 
     static final class Result {
@@ -28,11 +26,7 @@ final class Installer {
     private Installer() {
     }
 
-    static Result install(File modsDir, byte[] archive, String hint) throws IOException {
-        if (!modsDir.exists() && !modsDir.mkdirs()) {
-            throw new IOException("Could not create " + modsDir.getAbsolutePath());
-        }
-
+    static Result install(ModsTarget target, byte[] archive, String hint) throws IOException {
         Map<String, byte[]> entries = new LinkedHashMap<String, byte[]>();
         Set<String> roots = new LinkedHashSet<String>();
         boolean singleRoot = true;
@@ -68,30 +62,21 @@ final class Installer {
 
         String root = singleRoot && roots.size() == 1 ? roots.iterator().next() : null;
         String folderName = sanitize(root != null ? root : hint);
-        File target = new File(modsDir, folderName);
-        if (!target.exists() && !target.mkdirs()) {
-            throw new IOException("Could not create " + target.getAbsolutePath());
-        }
 
-        int written = 0;
+        Map<String, byte[]> files = new LinkedHashMap<String, byte[]>();
         for (Map.Entry<String, byte[]> item : entries.entrySet()) {
             String path = item.getKey();
             if (root != null && path.startsWith(root + "/")) path = path.substring(root.length() + 1);
             if (path.length() == 0) continue;
-
-            File out = new File(target, path);
-            File parent = out.getParentFile();
-            if (parent != null && !parent.exists() && !parent.mkdirs()) continue;
-            FileOutputStream stream = new FileOutputStream(out);
-            try {
-                stream.write(item.getValue());
-            } finally {
-                stream.close();
-            }
-            written++;
+            files.put(path, item.getValue());
         }
+        if (files.isEmpty()) throw new IOException("That archive has no files to install");
 
-        if (written == 0) throw new IOException("Nothing could be written into " + target.getAbsolutePath());
+        int written = target.write(folderName, files);
+        if (written == 0) {
+            throw new IOException("Nothing could be written into " + target.label() + "\n\n"
+                + ModsTarget.guidance());
+        }
         return new Result(folderName, written);
     }
 
