@@ -44,12 +44,21 @@ import java.util.concurrent.Executors;
 /** Balatro mod browser, installer and launcher for Android. */
 public class MainActivity extends Activity {
 
-    private static final int INK = 0xFF07100D;
-    private static final int CREAM = 0xFFF7EAD0;
-    private static final int RED = 0xFFE94B3C;
-    private static final int GOLD = 0xFFF3BA3F;
-    private static final int MUTED = 0xFF9FBDB4;
-    private static final int META = 0xFF5D6B55;
+    // Balatro skin: card stock on a felt table, heavy ink edges, mult red / chip blue / gold.
+    private static final int INK = 0xFF12100C;
+    private static final int CREAM = 0xFFF6E7C1;
+    private static final int CARD_TOP = 0xFFFFF8E7;
+    private static final int RED = 0xFFFF4B3E;
+    private static final int RED_DEEP = 0xFFC22F26;
+    private static final int GOLD = 0xFFF5B628;
+    private static final int GOLD_DEEP = 0xFFB58613;
+    private static final int BLUE = 0xFF3DA9F0;
+    private static final int FELT = 0xFF11453A;
+    private static final int DEEP = 0xFF04100C;
+    private static final int PANEL = 0xFF0B211B;
+    private static final int PANEL_EDGE = 0xFF2E5B4C;
+    private static final int MUTED = 0xFF95AFA4;
+    private static final int META = 0xFF6B5B45;
 
     private static final String SOURCE_GB = Mod.SOURCE_GAMEBANANA;
     private static final String SOURCE_GH = Mod.SOURCE_GITHUB;
@@ -123,7 +132,7 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0xFF16423A, 0xFF071310}));
+            new int[]{FELT, DEEP}));
         root.setFitsSystemWindows(true);
 
         LinearLayout header = new LinearLayout(this);
@@ -135,22 +144,40 @@ public class MainActivity extends Activity {
         titleBox.setOrientation(LinearLayout.VERTICAL);
         titleBox.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView title = new TextView(this);
-        title.setText("MOD DECK");
-        title.setTextSize(23);
+        title.setText("MOD");
+        title.setTextSize(25);
         title.setTextColor(CREAM);
         title.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) title.setLetterSpacing(0.1f);
+
+        TextView titleAccent = new TextView(this);
+        titleAccent.setText("DECK");
+        titleAccent.setTextSize(25);
+        titleAccent.setTextColor(RED);
+        titleAccent.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        titleAccent.setPadding(dp(7), 0, 0, 0);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            title.setLetterSpacing(0.06f);
+            titleAccent.setLetterSpacing(0.06f);
+        }
+
+        titleRow.addView(title);
+        titleRow.addView(titleAccent);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Balatro mods for Android");
-        subtitle.setTextSize(11);
-        subtitle.setTextColor(MUTED);
+        subtitle.setText("♠ ♥ BALATRO MODS ♦ ♣");
+        subtitle.setTextSize(9.5f);
+        subtitle.setTextColor(GOLD_DEEP);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) subtitle.setLetterSpacing(0.18f);
 
-        titleBox.addView(title);
+        titleBox.addView(titleRow);
         titleBox.addView(subtitle);
 
-        TextView launch = pill("▶  LAUNCH", RED, Color.WHITE);
+        TextView launch = pill("▶  LAUNCH", RED, RED_DEEP, CREAM);
         launch.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -168,9 +195,11 @@ public class MainActivity extends Activity {
         statusRow.setPadding(dp(16), 0, dp(16), dp(8));
 
         statusText = new TextView(this);
-        statusText.setTextSize(10.5f);
-        statusText.setTextColor(0xFF8FADA4);
+        statusText.setTextSize(10);
+        statusText.setTextColor(0xFFC7D8C6);
         statusText.setSingleLine(true);
+        statusText.setPadding(dp(10), dp(7), dp(10), dp(7));
+        statusText.setBackground(box(PANEL, PANEL, 8, 2, PANEL_EDGE));
         statusText.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         statusText.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -179,7 +208,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        TextView modsButton = pill("MODS", 0x33F7EAD0, CREAM);
+        TextView modsButton = pill("MODS", 0xFF235546, 0xFF123227, CREAM);
         modsButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -195,9 +224,9 @@ public class MainActivity extends Activity {
         tabsRow.setOrientation(LinearLayout.HORIZONTAL);
         tabsRow.setPadding(dp(16), dp(2), dp(16), dp(6));
 
-        tabGb = pill("GAMEBANANA", CREAM, INK);
-        tabGh = pill("GITHUB", 0x22F7EAD0, 0xFFB8CDC6);
-        tabTs = pill("THUNDERSTORE", 0x22F7EAD0, 0xFFB8CDC6);
+        tabGb = tabPill("GAMEBANANA");
+        tabGh = tabPill("GITHUB");
+        tabTs = tabPill("THUNDERSTORE");
         tabGb.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -235,7 +264,7 @@ public class MainActivity extends Activity {
         searchField.setSingleLine(true);
         searchField.setTextColor(CREAM);
         searchField.setHintTextColor(0xFF6F8B83);
-        searchField.setBackground(rounded(0x66071310, 10, 0x55F7EAD0));
+        searchField.setBackground(box(PANEL, PANEL, 10, 2, GOLD_DEEP));
         searchField.setPadding(dp(14), dp(10), dp(14), dp(10));
         LinearLayout.LayoutParams searchParams =
             new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -276,7 +305,7 @@ public class MainActivity extends Activity {
 
         emptyText = new TextView(this);
         emptyText.setTextSize(13);
-        emptyText.setTextColor(MUTED);
+        emptyText.setTextColor(0xFFE4CE9B);
         emptyText.setGravity(Gravity.CENTER);
         emptyText.setPadding(dp(28), dp(40), dp(28), dp(40));
         FrameLayout.LayoutParams emptyParams = new FrameLayout.LayoutParams(
@@ -286,7 +315,7 @@ public class MainActivity extends Activity {
         listBox.addView(emptyText, emptyParams);
         list.setEmptyView(emptyText);
 
-        footerLabel = pill("LOAD MORE", GOLD, INK);
+        footerLabel = pill("LOAD MORE", GOLD, GOLD_DEEP, INK);
         FrameLayout footerWrap = new FrameLayout(this);
         footerWrap.setPadding(dp(16), dp(10), dp(16), dp(24));
         footerWrap.addView(footerLabel, new FrameLayout.LayoutParams(
@@ -309,28 +338,46 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
-    private TextView pill(String label, int background, int textColor) {
+    private TextView pill(String label, int top, int bottom, int textColor) {
         TextView view = new TextView(this);
         view.setText(label);
         view.setTextSize(10);
         view.setTypeface(Typeface.DEFAULT_BOLD);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) view.setLetterSpacing(0.06f);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) view.setLetterSpacing(0.08f);
         view.setTextColor(textColor);
         view.setGravity(Gravity.CENTER);
         view.setPadding(dp(12), dp(9), dp(12), dp(9));
-        view.setBackground(rounded(background, 9, INK));
+        view.setBackground(box(top, bottom, 9, 2, INK));
         view.setClickable(true);
         view.setFocusable(true);
         return view;
     }
 
-    private Drawable rounded(int color, int radiusDp, int strokeColor) {
-        GradientDrawable drawable = new GradientDrawable();
+    private TextView tabPill(String label) {
+        TextView view = pill(label, PANEL, PANEL, MUTED);
+        view.setTextSize(9.5f);
+        view.setPadding(dp(8), dp(9), dp(8), dp(9));
+        return view;
+    }
+
+    /** Two-tone fill with a thick ink edge, the way Balatro draws a card. */
+    private GradientDrawable box(int top, int bottom, int radiusDp, int strokeDp, int strokeColor) {
+        GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{top, bottom});
         drawable.setShape(GradientDrawable.RECTANGLE);
         drawable.setCornerRadius(dp(radiusDp));
-        drawable.setColor(color);
-        drawable.setStroke(dp(2), strokeColor);
+        drawable.setStroke(dp(strokeDp), strokeColor);
         return drawable;
+    }
+
+    private Drawable rounded(int color, int radiusDp, int strokeColor) {
+        return box(color, color, radiusDp, 2, strokeColor);
+    }
+
+    private int sourceTint(String source) {
+        if (Mod.SOURCE_GITHUB.equals(source)) return BLUE;
+        if (Mod.SOURCE_THUNDERSTORE.equals(source)) return GOLD;
+        return RED;
     }
 
     private int dp(float value) {
@@ -375,8 +422,13 @@ public class MainActivity extends Activity {
     }
 
     private void styleTab(TextView view, boolean active) {
-        view.setBackground(rounded(active ? CREAM : 0x22F7EAD0, 9, active ? INK : 0x44F7EAD0));
-        view.setTextColor(active ? INK : 0xFFB8CDC6);
+        if (active) {
+            view.setBackground(box(CARD_TOP, CREAM, 9, 3, INK));
+            view.setTextColor(INK);
+        } else {
+            view.setBackground(box(PANEL, PANEL, 9, 2, PANEL_EDGE));
+            view.setTextColor(MUTED);
+        }
     }
 
     private void updateStatus() {
@@ -812,6 +864,7 @@ public class MainActivity extends Activity {
 
     private final class Holder {
         View wrap;
+        View stripe;
         ImageView thumb;
         TextView name;
         TextView meta;
@@ -821,19 +874,24 @@ public class MainActivity extends Activity {
 
     private View buildRow() {
         FrameLayout wrap = new FrameLayout(this);
-        wrap.setPadding(dp(14), dp(6), dp(14), dp(6));
+        wrap.setPadding(dp(14), dp(5), dp(14), dp(5));
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(10), dp(10), dp(10), dp(10));
-        card.setBackground(rounded(CREAM, 14, INK));
+        card.setPadding(dp(7), dp(8), dp(9), dp(8));
+        card.setBackground(box(CARD_TOP, CREAM, 12, 3, INK));
+
+        View stripe = new View(this);
+        stripe.setLayoutParams(new LinearLayout.LayoutParams(dp(5), dp(52)));
+        stripe.setBackground(box(RED, RED, 3, 1, INK));
 
         ImageView thumb = new ImageView(this);
-        LinearLayout.LayoutParams thumbParams = new LinearLayout.LayoutParams(dp(56), dp(56));
+        LinearLayout.LayoutParams thumbParams = new LinearLayout.LayoutParams(dp(52), dp(52));
+        thumbParams.setMargins(dp(8), 0, 0, 0);
         thumb.setLayoutParams(thumbParams);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        thumb.setBackground(rounded(0xFF12332C, 10, INK));
+        thumb.setBackground(box(0xFF0E2A22, 0xFF08170F, 8, 2, INK));
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
@@ -853,15 +911,17 @@ public class MainActivity extends Activity {
 
         TextView stat = new TextView(this);
         stat.setTextSize(10);
-        stat.setTextColor(0xFF6B7A63);
+        stat.setTextColor(GOLD_DEEP);
         stat.setMaxLines(1);
 
         texts.addView(name);
         texts.addView(meta);
         texts.addView(stat);
 
-        TextView install = pill("INSTALL", RED, Color.WHITE);
+        TextView install = pill("INSTALL", RED, RED_DEEP, CREAM);
+        install.setTextSize(9.5f);
 
+        card.addView(stripe);
         card.addView(thumb);
         card.addView(texts);
         card.addView(install);
@@ -872,6 +932,7 @@ public class MainActivity extends Activity {
 
         Holder holder = new Holder();
         holder.wrap = wrap;
+        holder.stripe = stripe;
         holder.thumb = thumb;
         holder.name = name;
         holder.meta = meta;
@@ -906,6 +967,8 @@ public class MainActivity extends Activity {
 
             holder.name.setText(mod.name.toUpperCase());
             holder.meta.setText(mod.metaLine());
+            int tint = sourceTint(mod.source);
+            holder.stripe.setBackground(box(tint, tint, 3, 1, INK));
             String stat = mod.stat;
             if (stat == null || stat.length() == 0) {
                 stat = mod.source.equals(Mod.SOURCE_GITHUB)
