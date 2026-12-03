@@ -31,8 +31,8 @@ echo "== aapt2 link"
   --java "$OUT/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 1 \
-  --version-name 1.0
+  --version-code 2 \
+  --version-name 1.1
 
 echo "== javac"
 find src "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
@@ -50,10 +50,10 @@ cp "$OUT/base.apk" "$OUT/unsigned.apk"
 echo "== zipalign"
 "$BUILD_TOOLS/zipalign" -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
-if [ ! -f "$OUT/moddeck.keystore" ]; then
+if [ ! -f ".moddeck.keystore" ]; then
   echo "== keystore"
   "$JAVA_HOME/bin/keytool" -genkeypair -v \
-    -keystore "$OUT/moddeck.keystore" \
+    -keystore ".moddeck.keystore" \
     -storepass android -keypass android \
     -alias moddeck -keyalg RSA -keysize 2048 -validity 10000 \
     -dname "CN=Mod Deck, O=Mod Deck, C=US" >/dev/null 2>&1
@@ -61,7 +61,7 @@ fi
 
 echo "== sign"
 "$BUILD_TOOLS/apksigner" sign \
-  --ks "$OUT/moddeck.keystore" --ks-pass pass:android --key-pass pass:android \
+  --ks ".moddeck.keystore" --ks-pass pass:android --key-pass pass:android \
   --ks-key-alias moddeck \
   --out ModDeck.apk "$OUT/aligned.apk"
 
