@@ -5,8 +5,9 @@ import android.net.Uri;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -163,11 +164,34 @@ final class GameLogs {
             || lower.contains("lovely") || lower.contains("smods") || lower.contains("output");
     }
 
+    /** Blocking: the last maxChars characters of a file, without loading the whole thing. */
+    private static String tail(File file, int maxChars) throws IOException {
+        RandomAccessFile raf = new RandomAccessFile(file, "r");
+        try {
+            long length = raf.length();
+            long start = Math.max(0, length - maxChars * 2L);
+            raf.seek(start);
+            int size = (int) Math.min(Integer.MAX_VALUE, length - start);
+            byte[] data = new byte[size];
+            raf.readFully(data);
+            String text = new String(data, "UTF-8");
+            if (start > 0) {
+                int newline = text.indexOf('\n');
+                if (newline > 0) text = text.substring(newline + 1);
+                text = "…" + text;
+            }
+            return text.length() > maxChars ? text.substring(text.length() - maxChars) : text;
+        } finally {
+            raf.close();
+        }
+    }
+
     /** Blocking: the file's text, cut to maxChars. */
     static String read(Context context, LogFile log, int maxChars) {
         if (log == null) return "";
         try {
-            if (log.file != null) return Logs.read(log.file, maxChars);
+            // Game logs grow for the whole session: the interesting part is the end, not the start.
+            if (log.file != null) return tail(log.file, maxChars);
             InputStream in = Storage.openRead(context, log.uri);
             try {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
