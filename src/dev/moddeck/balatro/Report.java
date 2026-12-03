@@ -64,7 +64,7 @@ final class Report {
         return "[" + kind + "] Mod Deck " + Device.appVersion(context) + " on " + Build0.model() + " · " + stamp;
     }
 
-    static String body(Context context, String kind, String detail, boolean withLog) {
+    static String body(Context context, String kind, String detail, int logChars) {
         StringBuilder out = new StringBuilder();
         out.append("**").append(kind.toUpperCase()).append("** reported from the app.\n\n");
         if (detail != null && detail.trim().length() > 0) {
@@ -79,8 +79,8 @@ final class Report {
             for (String name : installed) out.append("- ").append(name).append("\n");
         }
         out.append("\n");
-        if (withLog) {
-            out.append("### Recent log\n```\n").append(Logs.tail(12000)).append("\n```\n\n");
+        if (logChars > 0) {
+            out.append("### Recent log\n```\n").append(Logs.tail(logChars)).append("\n```\n\n");
         }
         out.append("---\n<sub>filed by Mod Deck's built-in reporter</sub>\n");
         return out.toString();
@@ -88,8 +88,9 @@ final class Report {
 
     static void send(final Activity activity, final String kind, final String detail, final Listener listener) {
         final String title = title(activity, kind);
-        final String body = body(activity, kind, detail, true);
         final String token = token(activity);
+        // The browser composer carries the whole report in the URL, so it gets a short log.
+        final String body = body(activity, kind, detail, token.length() > 10 ? 12000 : 2200);
         Logs.d("report", "send " + kind + " · token=" + (token.length() > 10 ? "yes" : "no")
             + " · " + body.length() + " chars");
 
