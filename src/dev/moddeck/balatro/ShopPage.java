@@ -275,9 +275,9 @@ final class ShopPage extends Page {
 
     @Override
     void refresh() {
-        File modsDir = host.modsDir();
+        ModsTarget target = host.target();
         installedNames.clear();
-        for (String name : ModsFolder.installed(modsDir)) {
+        for (String name : target.mods()) {
             installedNames.add(name.toLowerCase(Locale.US));
         }
 
@@ -517,8 +517,8 @@ final class ShopPage extends Page {
                     Logs.d("install", "got " + archive.length + " bytes in "
                         + (System.currentTimeMillis() - started) + "ms");
                     if (archive.length < 64) throw new Exception("The download was empty");
-                    File dir = host.modsDir();
-                    Installer.Result result = Installer.install(dir, archive, target.folderHint);
+                    ModsTarget folder = host.target();
+                    Installer.Result result = Installer.install(folder, archive, target.folderHint);
                     success = mod.name + " \u2192 Mods/" + result.folder;
                     Logs.d("install", "wrote " + result.files + " files into " + result.folder
                         + " (" + (System.currentTimeMillis() - started) + "ms)");
@@ -550,8 +550,18 @@ final class ShopPage extends Page {
     private void failureDialog(final Mod mod, String reason, final Sources.Download target) {
         AlertDialog.Builder builder = new AlertDialog.Builder(host);
         builder.setTitle("Install failed");
-        builder.setMessage(mod.name + "\n\n" + reason);
-        builder.setPositiveButton("Close", null);
+        final boolean storage = looksLikeStorageProblem(reason);
+        builder.setMessage(mod.name + "\n\n" + reason + (storage ? "\n\n" + ModsTarget.guidance() : ""));
+        if (storage) {
+            builder.setPositiveButton("Folder setup", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    host.show("setup");
+                }
+            });
+        } else {
+            builder.setPositiveButton("Close", null);
+        }
         builder.setNegativeButton("Report", new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface dialog, int which) {
@@ -575,6 +585,18 @@ final class ShopPage extends Page {
         builder.show();
     }
 
+    private static boolean looksLikeStorageProblem(String reason) {
+        if (reason == null) return false;
+        String lower = reason.toLowerCase(Locale.US);
+        return lower.contains("could not create")
+            || lower.contains("nothing could be written")
+            || lower.contains("read-only")
+            || lower.contains("permission denied")
+            || lower.contains("access denied")
+            || lower.contains("eacces")
+            || lower.contains("android/data");
+    }
+
     private void details(final Mod mod) {
         StringBuilder body = new StringBuilder();
         body.append(skin.sourceName(mod.source));
@@ -584,7 +606,8 @@ final class ShopPage extends Page {
         if (mod.description != null && mod.description.length() > 0) {
             body.append("\n").append(mod.description).append("\n");
         }
-        body.append("\nInstalls into:\n").append(host.modsDir().getAbsolutePath());
+        body.append("\nInstalls into:\n").append(host.target().label())
+            .append("\n(").append(host.target().mode()).append(")");
 
         AlertDialog.Builder builder = new AlertDialog.Builder(host);
         builder.setTitle(mod.name);
