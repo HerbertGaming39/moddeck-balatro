@@ -52,8 +52,10 @@ final class Device {
         out.append("- Network: ").append(network(context)).append("\n");
         out.append("- Uptime: ").append(human(SystemClock.elapsedRealtime())).append("\n");
         out.append("- All-files access: ").append(ModsFolder.hasAccess() ? "granted" : "NOT granted").append("\n");
-        out.append("- Mods folder: ").append(ModsFolder.resolve(context).getAbsolutePath())
-            .append(" (").append(ModsFolder.installed(ModsFolder.resolve(context)).size()).append(" installed)\n");
+        ModsTarget target = ModsTarget.resolve(context);
+        out.append("- Mods target: ").append(target.label()).append(" (").append(target.mode())
+            .append(target.ready() ? ", writable" : ", NOT writable").append(")\n");
+        out.append("- Mods installed: ").append(target.mods().size()).append("\n");
         out.append("- Detected game builds: ").append(builds(context)).append("\n");
         return out.toString();
     }
