@@ -98,7 +98,7 @@ final class Installer {
     private static String sanitize(String name) {
         String clean = name == null ? "mod" : name;
         clean = clean.replaceAll("(?i)\\.zip$", "");
-        clean = clean.replaceAll("[\\\\\\\\/:*?\\\"<>|]", "-");
+        clean = clean.replaceAll("[\\\\/:*?\"<>|]", "-");
         clean = clean.trim();
         if (clean.length() == 0) clean = "mod";
         if (clean.length() > 64) clean = clean.substring(0, 64);
