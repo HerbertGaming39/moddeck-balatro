@@ -15,11 +15,11 @@ The UI is laid out like a desktop launcher: a sidebar on the left, the deck in t
 | **SHOP** | The mod catalogue. Source tabs (GameBanana / GitHub / Thunderstore), search, category chips built from the loaded mods, `LOAD MORE` paging on GameBanana, install / reinstall. Rows show a thumbnail, the author, the version and a `✓ INSTALLED` badge. |
 | **LIBRARY** | Everything currently in the Mods folder: name, file count, remove button. |
 | **PLAY** | Big `LAUNCH` buttons for the **modded** build and for **vanilla**, each showing the detected package and version. |
-| **SETUP** | Mods folder picker (auto / list / custom path), storage access, bug-report settings, diagnostics, about. |
+| **SETUP** | Mods folder (system folder grant, direct path, custom path, auto), storage access, bug-report settings, diagnostics, about. |
 | **LOGS** | The debugger: live log, `CHECKS` self test, `COPY`, `CLEAR`, `SEND`. |
 
 Styling is the Balatro table: felt-green background, cream card stock rows, thick ink outlines,
-mult red for actions, chip blue and gold for numbers, and a per-source stripe on every row.
+muted red for actions, chip blue and gold for numbers, and a per-source stripe on every row.
 
 ## Requirements
 
@@ -30,11 +30,35 @@ mult red for actions, chip blue and gold for numbers, and a per-source stripe on
   - `com.playstack.balatro.android.mod`
   - `com.balatro.android`
   - vanilla: `com.playstack.balatro.android`, `com.playstack.balatro`
-- "All files access", because mods live under `Android/data/<package>/files/...`.
 
 Lovely Mobile Maker builds keep mods in `Android/data/<package>/files/save/ASET/Mods`.
 Older community builds use `files/save/game/Mods` or `files/mods`. ModDeck finds the existing one
 automatically; SETUP can point it anywhere else.
+
+## Folder access (Android 11 and newer)
+
+Android 11 changed what apps may touch. This is why 1.3.x installs failed with
+`Could not create …/Android/data/<package>/files/save/ASET/Mods` even with all-files access granted:
+
+- **All-files access** (`MANAGE_EXTERNAL_STORAGE`) writes to shared storage, but explicitly **not**
+  into other apps' `Android/data` folders.
+- **`ACTION_OPEN_DOCUMENT_TREE`** cannot grant `Android/data` from the storage root either.
+
+The one rootless route is a folder grant the system picker hands out when it is already aimed inside
+that folder. ModDeck 1.4.0 does exactly that:
+
+1. Run the game once (it creates `ASET/Mods`), or let ModDeck create it after step 2.
+2. SETUP → **CHOOSE FOLDER**. The picker opens at
+   `Android/data/<game>/files/save`.
+3. Tap **Use this folder** → **Allow**.
+
+ModDeck keeps that permission across restarts and writes, lists and deletes mods through it. The
+picker accepts `files/save` (the parent of `ASET`), `ASET` itself, or `Mods` itself. `PICK FOLDER`
+on the LIBRARY page opens the same picker.
+
+`DIRECT PATH`, `CUSTOM` and `AUTO` still exist for Android 10 and older, or for a folder the app can
+really write (e.g. a storage the user owns). When an install does fail, the dialog now says whether
+the folder is the problem, appends the fix, and offers `Folder setup`.
 
 ## Install
 
@@ -53,14 +77,16 @@ CI APK and your own build install over each other.
 ## Logs and bug reports
 
 Everything the app does is written to `files/logs/moddeck.log` (rolling, 192 KB cap): app launch,
-page changes, every HTTP request with status, size and timing, installs, removals and errors.
+page changes, every HTTP request with status, size and timing, installs, removals, the resolved
+mods target and its mode, and errors.
 An uncaught exception is copied to `files/logs/crash-*.txt` with the stack, device details and the
 last log lines, and the app offers to send it the next time it starts.
 
 A report contains the device (model, Android version, ABI, screen, memory, storage, network),
-the app version, all-files access state, the resolved Mods folder, every detected game build, the
-installed mod list, the log tail and the crash text. On the LOGS page, `CHECKS` re-tests GameBanana,
-GitHub, Thunderstore, and whether the Mods folder is actually writable.
+the app version, all-files access state, whether the target is writable, the resolved mods target
+(path or granted folder), every detected game build, the installed mod list, the log tail and the
+crash text. On the LOGS page, `CHECKS` re-tests GameBanana, GitHub, Thunderstore, and writes and
+deletes a probe file through the real target.
 
 Reports are filed as issues on this repo:
 
@@ -78,17 +104,19 @@ Reports are filed as issues on this repo:
 - **Thunderstore**: the whole `/c/balatro/api/v1/package/` catalogue in one request, newest version
   per package, deprecated packages skipped; install uses `package/download/<owner>/<name>/<version>/`.
 - **Installer**: strips one wrapper folder (`Mod.zip` → `Mods/Mod/`), skips `__MACOSX`,
-  `.DS_Store` and `..` entries.
+  `.DS_Store` and `..` entries, then writes through the resolved target (plain path or SAF folder).
 
 ## Build
 
 No Gradle and no AndroidX — plain Java against the platform SDK, built with
-`aapt2 → javac → d8 → zipalign → apksigner`. Needs build-tools 34.0.0 and
-`platforms/android-34`. The keystore in the repo root is a throwaway debug key (password
-`android`), committed so CI and local builds share one signing identity.
+`aapt2 → javac → d8 → zipalign → apksigner`. Needs build-tools 34.0.0 and `platforms/android-34`.
+The keystore in the repo root is a throwaway debug key (password `android`), committed so CI and
+local builds share one signing identity.
 
 ## Status
 
-Version 1.3. The APK builds and is signed, and the archive-to-Mods-folder extraction plus the
-Thunderstore catalogue were checked against real data. The app has not been run on a phone or
-emulator yet, so the new sidebar layout and on-device folder access are untested by eye.
+Version 1.4.0 (`versionCode 6`). The APK builds and is signed, and the archive-to-Mods-folder
+extraction plus the Thunderstore catalogue were checked against real data. The 1.4.0 storage rework
+(the SAF folder grant, the picker, probe and diagnostics) compiles and is wired through every page,
+but it has not been run on a phone: the folder grant and the picker's behaviour on a vendor build
+still need a device test.
