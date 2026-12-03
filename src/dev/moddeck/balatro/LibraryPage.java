@@ -10,7 +10,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.io.File;
 import java.util.List;
 
 /** Installed mods: what is in the Mods folder right now. */
@@ -59,7 +58,7 @@ final class LibraryPage extends Page {
         folder.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                host.show("setup");
+                host.pickModsFolder();
             }
         });
         toolbar.addView(folder, folderParams);
@@ -103,20 +102,22 @@ final class LibraryPage extends Page {
     }
 
     private void reload() {
-        File dir = host.modsDir();
-        List<String> installed = ModsFolder.installed(dir);
-        String access = ModsFolder.hasAccess() ? "" : "\u26a0 no all-files access";
-        pathText.setText(dir.getAbsolutePath() + (access.length() > 0 ? "  " + access : ""));
-        Logs.d("library", "reload " + installed.size() + " mods in " + dir.getAbsolutePath());
+        ModsTarget target = host.target();
+        List<String> installed = target.mods();
+        String mode = target.mode() + (target.ready() ? "" : " · not writable");
+        pathText.setText(target.label() + "\n" + mode);
+        pathText.setTextColor(target.ready() ? Skin.MUTED : Skin.RED_DEEP);
+        Logs.d("library", "reload " + installed.size() + " mods in " + target.label()
+            + " (" + target.mode() + ")");
 
         list.removeAllViews();
         for (String name : installed) {
-            list.addView(row(name, new File(dir, name)));
+            list.addView(row(name));
         }
         empty.setVisibility(installed.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
-    private View row(final String name, final File folder) {
+    private View row(final String name) {
         LinearLayout card = new LinearLayout(host);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
@@ -131,7 +132,7 @@ final class LibraryPage extends Page {
         title.setTypeface(Skin.CONDENSED);
         title.setMaxLines(1);
 
-        TextView meta = skin.text(ModsFolder.fileCount(folder) + " files · Mods/" + name, 9.5f, Skin.META, false);
+        TextView meta = skin.text(host.target().files(name) + " files · Mods/" + name, 9.5f, Skin.META, false);
         meta.setMaxLines(1);
 
         texts.addView(title);
@@ -142,7 +143,7 @@ final class LibraryPage extends Page {
         remove.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                confirmDelete(name, folder);
+                confirmDelete(name);
             }
         });
 
@@ -156,14 +157,14 @@ final class LibraryPage extends Page {
         return wrap;
     }
 
-    private void confirmDelete(final String name, final File folder) {
+    private void confirmDelete(final String name) {
         new AlertDialog.Builder(host)
             .setTitle("Remove " + name + "?")
             .setMessage("Deletes Mods/" + name + " from the game folder.")
             .setPositiveButton("Remove", new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
-                    boolean ok = ModsFolder.deleteRecursive(folder);
+                    boolean ok = host.target().delete(name);
                     Logs.d("library", (ok ? "removed " : "could not remove ") + name);
                     host.toast(ok ? name + " removed" : "Could not remove " + name);
                     reload();
