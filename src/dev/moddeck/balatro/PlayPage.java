@@ -9,6 +9,8 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.io.File;
+
 /** Launch either build: the modded one Mod Deck installs into, or the untouched game. */
 final class PlayPage extends Page {
 

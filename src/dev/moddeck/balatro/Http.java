@@ -86,7 +86,7 @@ final class Http {
             }
             if (file.exists()) file.delete();
             if (!partial.renameTo(file)) throw new IOException("Could not save the download");
-            Logs.d("http", "GET " + code + " \u2192 " + file.getName() + " " + file.length() + "b "
+            Logs.d("http", "GET " + code + " → " + file.getName() + " " + file.length() + "b "
                 + (System.currentTimeMillis() - started) + "ms");
         } catch (IOException error) {
             partial.delete();
@@ -210,6 +210,6 @@ final class Http {
     private static String shortUrl(String url) {
         int cut = url.indexOf('?');
         String clean = cut > 0 ? url.substring(0, cut) : url;
-        return clean.length() > 110 ? "\u2026" + clean.substring(clean.length() - 110) : clean;
+        return clean.length() > 110 ? "…" + clean.substring(clean.length() - 110) : clean;
     }
 }

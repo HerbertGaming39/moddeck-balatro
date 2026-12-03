@@ -1,7 +1,6 @@
 package dev.moddeck.balatro;
 
 import android.app.AlertDialog;
-import android.app.ProgressDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -44,6 +43,7 @@ final class ShopPage extends Page {
     private final List<Mod> tsMods = new ArrayList<Mod>();
     private final List<Mod> shown = new ArrayList<Mod>();
     private final Map<String, Bitmap> thumbs = new LinkedHashMap<String, Bitmap>();
+    private final Set<String> loadingThumbs = new HashSet<String>();
     private final Set<String> installedNames = new HashSet<String>();
 
     private String source = Mod.SOURCE_GAMEBANANA;
@@ -67,10 +67,14 @@ final class ShopPage extends Page {
     private View footer;
     private TextView countLabel;
 
-    private final Runnable githubDebounce = new Runnable() {
+    private final Runnable searchDebounce = new Runnable() {
         @Override
         public void run() {
-            loadGithub(query);
+            if (Mod.SOURCE_GITHUB.equals(source)) {
+                loadGithub(query);
+            } else {
+                refresh();
+            }
         }
     };
 
@@ -160,12 +164,10 @@ final class ShopPage extends Page {
             @Override
             public void afterTextChanged(Editable text) {
                 query = text.toString().trim();
-                if (Mod.SOURCE_GITHUB.equals(source)) {
-                    Work.cancel(githubDebounce);
-                    Work.ui(githubDebounce, 600);
-                } else {
-                    refresh();
-                }
+                // One debounce for every source: typing no longer rebuilds the whole
+                // catalogue (and touches the Mods folder) on each keystroke.
+                Work.cancel(searchDebounce);
+                Work.ui(searchDebounce, 220);
             }
         });
 
@@ -267,7 +269,7 @@ final class ShopPage extends Page {
     void onShow() {
         refreshTabs();
         if (gbMods.isEmpty() && !loading) {
-            loadGameBanana(1);
+            loadCatalogue();
         } else {
             refresh();
         }
@@ -275,9 +277,10 @@ final class ShopPage extends Page {
 
     @Override
     void refresh() {
-        ModsTarget target = host.target();
+        // Installed names come from the cached scan, never from the folder itself: listing
+        // Android/data on the UI thread is what made the shop freeze while it was busy.
         installedNames.clear();
-        for (String name : target.mods()) {
+        for (String name : host.installed()) {
             installedNames.add(name.toLowerCase(Locale.US));
         }
 
@@ -286,10 +289,7 @@ final class ShopPage extends Page {
         String needle = query.toLowerCase(Locale.US);
         for (Mod mod : pool) {
             if (!ALL.equals(category) && !category.equalsIgnoreCase(mod.category)) continue;
-            if (needle.length() > 0
-                && !mod.name.toLowerCase(Locale.US).contains(needle)
-                && !mod.author.toLowerCase(Locale.US).contains(needle)
-                && !mod.category.toLowerCase(Locale.US).contains(needle)) continue;
+            if (needle.length() > 0 && !matches(mod, needle)) continue;
             shown.add(mod);
         }
         adapter.notifyDataSetChanged();
@@ -305,6 +305,34 @@ final class ShopPage extends Page {
         }
         rebuildChips();
         updateFooter();
+    }
+
+    /** Matches name, author, category, description and the repository/folder name. */
+    private static boolean matches(Mod mod, String needle) {
+        if (contains(mod.name, needle)
+            || contains(mod.author, needle)
+            || contains(mod.category, needle)
+            || contains(mod.description, needle)
+            || contains(mod.repo, needle)
+            || contains(mod.version, needle)) return true;
+        // Several words in any order, e.g. "dice smods" or "crypt id".
+        String[] words = needle.split("\\s+");
+        if (words.length < 2) return false;
+        String haystack = (nullToEmpty(mod.name) + " " + nullToEmpty(mod.author) + " "
+            + nullToEmpty(mod.category) + " " + nullToEmpty(mod.description) + " "
+            + nullToEmpty(mod.repo)).toLowerCase(Locale.US);
+        for (String word : words) {
+            if (word.length() > 1 && !haystack.contains(word)) return false;
+        }
+        return true;
+    }
+
+    private static boolean contains(String value, String needle) {
+        return value != null && value.toLowerCase(Locale.US).contains(needle);
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
     }
 
     private List<Mod> pool() {
@@ -374,6 +402,62 @@ final class ShopPage extends Page {
     }
 
     // ---------------------------------------------------------------- data
+
+    /**
+     * Loads the whole GameBanana catalogue instead of the first 24 mods.
+     * Balatro has ~155 submissions, so searching used to miss anything past page one.
+     */
+    private void loadCatalogue() {
+        if (loading) return;
+        loading = true;
+        empty.setText("Loading the catalogue\u2026");
+        updateFooter();
+        Logs.d("shop", "loading the full gamebanana catalogue");
+        Work.io(new Runnable() {
+            @Override
+            public void run() {
+                final List<Mod> all = new ArrayList<Mod>();
+                int page = 1;
+                boolean complete = false;
+                try {
+                    while (!complete && page <= 10) {
+                        Sources.Page result = Sources.gameBananaPage(page);
+                        all.addAll(result.mods);
+                        complete = result.complete || result.mods.isEmpty();
+                        final int loaded = all.size();
+                        final int currentPage = page;
+                        final boolean done = complete;
+                        Work.ui(new Runnable() {
+                            @Override
+                            public void run() {
+                                gbMods.clear();
+                                gbMods.addAll(all);
+                                gbPage = currentPage;
+                                gbDone = done;
+                                loading = !done;
+                                if (Mod.SOURCE_GAMEBANANA.equals(source)) refresh();
+                                updateFooter();
+                            }
+                        });
+                        page++;
+                    }
+                    Logs.d("shop", "catalogue loaded: " + all.size() + " mods in " + (page - 1) + " pages");
+                } catch (final Exception error) {
+                    Logs.e("shop", "catalogue load failed on page " + page, error);
+                    Work.ui(new Runnable() {
+                        @Override
+                        public void run() {
+                            loading = false;
+                            if (gbMods.isEmpty()) {
+                                empty.setText("Could not reach GameBanana.\nCheck your connection and pull to retry.");
+                            }
+                            updateFooter();
+                        }
+                    });
+                }
+            }
+        });
+    }
 
     private void loadGameBanana(final int page) {
         if (loading) return;
@@ -487,114 +571,23 @@ final class ShopPage extends Page {
 
     // ------------------------------------------------------------- install
 
+    /**
+     * Hands the mod to the download queue instead of blocking the UI with a spinner.
+     * Several installs can be queued at once; each one shows its own progress in DOWNLOADS.
+     */
     private void install(final Mod mod) {
         if (!host.ensureAccess()) return;
-
-        final ProgressDialog progress = new ProgressDialog(host);
-        progress.setMessage("Downloading " + mod.name + "\u2026");
-        progress.setCancelable(false);
-        progress.show();
-        Logs.d("install", "begin " + mod.source + " " + mod.key);
-
-        Work.io(new Runnable() {
-            @Override
-            public void run() {
-                String success = null;
-                String failure = null;
-                Sources.Download target = null;
-                long started = System.currentTimeMillis();
-                try {
-                    if (Mod.SOURCE_GAMEBANANA.equals(mod.source)) {
-                        target = Sources.gameBananaDownload(mod.gbId);
-                    } else if (Mod.SOURCE_THUNDERSTORE.equals(mod.source)) {
-                        target = Sources.thunderstoreDownload(mod.repo, mod.version);
-                    } else {
-                        target = Sources.githubDownload(mod.repo);
-                    }
-                    Logs.d("install", "download " + target.url);
-                    byte[] archive = Http.getBytes(target.url,
-                        "application/zip, application/octet-stream, */*");
-                    Logs.d("install", "got " + archive.length + " bytes in "
-                        + (System.currentTimeMillis() - started) + "ms");
-                    if (archive.length < 64) throw new Exception("The download was empty");
-                    ModsTarget folder = host.target();
-                    Installer.Result result = Installer.install(folder, archive, target.folderHint);
-                    success = mod.name + " \u2192 Mods/" + result.folder;
-                    Logs.d("install", "wrote " + result.files + " files into " + result.folder
-                        + " (" + (System.currentTimeMillis() - started) + "ms)");
-                } catch (Exception error) {
-                    failure = error.getMessage() == null ? error.toString() : error.getMessage();
-                    Logs.e("install", "failed " + mod.name, error);
-                }
-
-                final String ok = success;
-                final String bad = failure;
-                final Sources.Download used = target;
-                Work.ui(new Runnable() {
-                    @Override
-                    public void run() {
-                        progress.dismiss();
-                        if (bad == null) {
-                            host.toast(ok + "\nRestart Balatro to load it.");
-                            host.modsChanged();
-                            refresh();
-                        } else {
-                            failureDialog(mod, bad, used);
-                        }
-                    }
-                });
-            }
-        });
-    }
-
-    private void failureDialog(final Mod mod, String reason, final Sources.Download target) {
-        AlertDialog.Builder builder = new AlertDialog.Builder(host);
-        builder.setTitle("Install failed");
-        final boolean storage = looksLikeStorageProblem(reason);
-        builder.setMessage(mod.name + "\n\n" + reason + (storage ? "\n\n" + ModsTarget.guidance() : ""));
-        if (storage) {
-            builder.setPositiveButton("Folder setup", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    host.show("setup");
-                }
-            });
+        boolean idle = true;
+        for (Downloads.Task task : Downloads.tasks()) {
+            if (!task.finished()) idle = false;
+        }
+        Downloads.enqueueMod(mod);
+        Logs.d("install", "queued " + mod.source + " " + mod.key + " · " + mod.name);
+        if (idle) {
+            host.show("downloads");
         } else {
-            builder.setPositiveButton("Close", null);
+            host.toast(mod.name + " added to the queue");
         }
-        builder.setNegativeButton("Report", new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialog, int which) {
-                Report.send(host, "install", "Installing " + mod.name + " (" + mod.source + ") failed.\n"
-                    + "Page: " + mod.pageUrl, new Report.Listener() {
-                    @Override
-                    public void done(boolean posted, String message) {
-                        host.toast(message);
-                    }
-                });
-            }
-        });
-        if (mod.pageUrl != null && mod.pageUrl.startsWith("http")) {
-            builder.setNeutralButton("Open page", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    host.openUrl(target != null && target.pageUrl != null ? target.pageUrl : mod.pageUrl);
-                }
-            });
-        }
-        builder.show();
-    }
-
-    private static boolean looksLikeStorageProblem(String reason) {
-        if (reason == null) return false;
-        String lower = reason.toLowerCase(Locale.US);
-        return lower.contains("could not create")
-            || lower.contains("nothing could be written")
-            || lower.contains("read-only")
-            || lower.contains("permission denied")
-            || lower.contains("access denied")
-            || lower.contains("eacces")
-            || lower.contains("android/data");
     }
 
     private void details(final Mod mod) {
@@ -753,6 +746,7 @@ final class ShopPage extends Page {
                 }
             });
 
+            holder.thumb.setTag(mod.thumbUrl);
             if (mod.thumbUrl != null && mod.thumbUrl.length() > 0) {
                 loadThumb(mod.thumbUrl, holder.thumb);
             } else {
@@ -775,24 +769,30 @@ final class ShopPage extends Page {
             return;
         }
         view.setImageBitmap(null);
+        if (loadingThumbs.contains(url)) return;
+        loadingThumbs.add(url);
         Work.io(new Runnable() {
             @Override
             public void run() {
+                Bitmap bitmap = null;
                 try {
                     byte[] data = Http.getBytes(url, "image/*");
-                    final Bitmap bitmap = BitmapFactory.decodeByteArray(data, 0, data.length);
-                    if (bitmap == null) return;
-                    Work.ui(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (thumbs.size() > 160) thumbs.clear();
-                            thumbs.put(url, bitmap);
-                            adapter.notifyDataSetChanged();
-                        }
-                    });
+                    bitmap = BitmapFactory.decodeByteArray(data, 0, data.length);
                 } catch (Exception error) {
                     Logs.d("thumb", "failed " + url + " · " + error);
                 }
+                final Bitmap ready = bitmap;
+                Work.ui(new Runnable() {
+                    @Override
+                    public void run() {
+                        loadingThumbs.remove(url);
+                        if (ready == null) return;
+                        if (thumbs.size() > 200) thumbs.clear();
+                        thumbs.put(url, ready);
+                        // Paint the row that asked for it instead of rebinding the whole list.
+                        if (url.equals(view.getTag())) view.setImageBitmap(ready);
+                    }
+                });
             }
         });
     }

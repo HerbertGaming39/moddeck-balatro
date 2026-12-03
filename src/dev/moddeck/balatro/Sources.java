@@ -11,7 +11,7 @@ import java.util.List;
 final class Sources {
 
     static final int GAME_ID = 21356;
-    private static final int PER_PAGE = 24;
+    private static final int PER_PAGE = 50;
     private static final String THUNDERSTORE = "https://thunderstore.io/c/balatro";
 
     private Sources() {
@@ -126,33 +126,46 @@ final class Sources {
 
     static List<Mod> githubSearch(String query) throws Exception {
         String term = query == null ? "" : query.trim();
-        String search = term.length() == 0 ? "balatro mod" : term + " balatro";
+        boolean specific = term.length() > 0;
+        String search;
+        if (!specific) {
+            search = "balatro mod";
+        } else if (term.toLowerCase().indexOf("balatro") >= 0) {
+            search = term;
+        } else {
+            search = term + " balatro";
+        }
         String url = "https://api.github.com/search/repositories?q=" + encode(search)
-            + "&sort=stars&order=desc&per_page=30";
+            + "&sort=stars&order=desc&per_page=40";
         JSONObject root = new JSONObject(Http.getText(url));
         JSONArray items = root.optJSONArray("items");
 
         List<Mod> mods = new ArrayList<Mod>();
+        List<Mod> loose = new ArrayList<Mod>();
         if (items == null) return mods;
         for (int i = 0; i < items.length(); i++) {
             JSONObject repo = items.optJSONObject(i);
             if (repo == null) continue;
             String full = repo.optString("full_name", "");
             String description = repo.optString("description", "");
-            String haystack = (full + " " + description).toLowerCase();
-            if (haystack.indexOf("balatro") < 0) continue;
+            String topics = join(repo.optJSONArray("topics"));
+            String haystack = (full + " " + description + " " + topics).toLowerCase();
             String lower = description.toLowerCase();
             if (lower.indexOf("mod manager") >= 0 || lower.indexOf("mod index") >= 0) continue;
+            // Browsing needs Balatro somewhere; a typed search keeps near misses, ranked last,
+            // because plenty of mods only mention the game in their README or topics.
+            boolean balatro = haystack.indexOf("balatro") >= 0;
+            if (!balatro && !specific) continue;
 
             JSONObject owner = repo.optJSONObject("owner");
             String name = repo.optString("name", full).replace('-', ' ').replace('_', ' ');
             int stars = repo.optInt("stargazers_count", 0);
-            mods.add(new Mod(
+            Mod mod = new Mod(
                 Mod.SOURCE_GITHUB,
                 "gh:" + full,
                 name,
                 owner == null ? "" : owner.optString("login", ""),
-                "GitHub",
+                balatro ? "GitHub" : "GitHub · unconfirmed",
                 "",
                 "\u2605 " + stars,
                 description,
@@ -160,9 +173,22 @@ final class Sources {
                 null,
                 0,
                 full
-            ));
+            );
+            if (balatro) mods.add(mod);
+            else loose.add(mod);
         }
+        mods.addAll(loose);
         return mods;
+    }
+
+    private static String join(JSONArray values) {
+        if (values == null) return "";
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < values.length(); i++) {
+            if (text.length() > 0) text.append(' ');
+            text.append(values.optString(i, ""));
+        }
+        return text.toString();
     }
 
     static Download githubDownload(String repo) throws Exception {

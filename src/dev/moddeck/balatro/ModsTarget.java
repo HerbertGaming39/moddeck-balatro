@@ -31,10 +31,22 @@ final class ModsTarget {
         this.tree = tree;
     }
 
-    static ModsTarget resolve(Context context) {
+    private static ModsTarget cached;
+
+    /**
+     * Cached on purpose: resolving a path and listing an Android/data folder are slow on
+     * Android 11+, and pages ask for the target on every redraw. Call invalidate() when the
+     * folder, the grant or the Mods folder contents change.
+     */
+    static synchronized ModsTarget resolve(Context context) {
+        if (cached != null) return cached;
         Uri tree = Storage.tree(context);
-        if (tree != null) return new ModsTarget(context, null, tree);
-        return new ModsTarget(context, ModsFolder.resolve(context), null);
+        cached = tree != null ? new ModsTarget(context, null, tree) : new ModsTarget(context, ModsFolder.resolve(context), null);
+        return cached;
+    }
+
+    static synchronized void invalidate() {
+        cached = null;
     }
 
     boolean isTree() {
@@ -101,9 +113,21 @@ final class ModsTarget {
         }
     }
 
+    /** Per-file progress while a mod is written; called from the install worker. */
+    interface Progress {
+        void file(int done, int total);
+
+        boolean cancelled();
+    }
+
     /** Writes one mod folder; returns how many files landed on disk. */
     int write(String folderName, Map<String, byte[]> entries) throws IOException {
+        return write(folderName, entries, null);
+    }
+
+    int write(String folderName, Map<String, byte[]> entries, Progress progress) throws IOException {
         int written = 0;
+        int total = Math.max(1, entries.size());
         if (dir != null) {
             if (!dir.exists() && !dir.mkdirs()) {
                 throw new IOException("Could not create " + dir.getAbsolutePath() + "\n\n" + guidance());
@@ -113,6 +137,7 @@ final class ModsTarget {
                 throw new IOException("Could not create " + target.getAbsolutePath() + "\n\n" + guidance());
             }
             for (Map.Entry<String, byte[]> item : entries.entrySet()) {
+                if (progress != null && progress.cancelled()) throw new IOException("Cancelled");
                 File out = new File(target, item.getKey());
                 File parent = out.getParentFile();
                 if (parent != null && !parent.exists() && !parent.mkdirs()) continue;
@@ -123,12 +148,14 @@ final class ModsTarget {
                     stream.close();
                 }
                 written++;
+                if (progress != null) progress.file(written, total);
             }
             return written;
         }
 
         Uri target = Storage.directory(context, tree, modsFolder(), folderName);
         for (Map.Entry<String, byte[]> item : entries.entrySet()) {
+            if (progress != null && progress.cancelled()) throw new IOException("Cancelled");
             String relative = item.getKey();
             String[] parts = relative.split("/");
             Uri parent = target;
@@ -148,6 +175,7 @@ final class ModsTarget {
             if (name.length() == 0) continue;
             Storage.writeFile(context, tree, parent, name, item.getValue());
             written++;
+            if (progress != null) progress.file(written, total);
         }
         return written;
     }

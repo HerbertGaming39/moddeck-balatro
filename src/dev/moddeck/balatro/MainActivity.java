@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,47 +19,61 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
-/** Mod Deck shell: sidebar navigation plus the page area. */
-public class MainActivity extends Activity {
+/** Mod Deck shell: sidebar navigation, the rotating table, and the download queue. */
+public class MainActivity extends Activity implements Downloads.Listener {
 
-    static final String VERSION = "1.4.0";
+    static final String VERSION = "1.5.0";
     private static final int REQUEST_FOLDER = 11;
 
     private static final String[][] NAV = {
         {"shop", "\u2660", "SHOP"},
         {"library", "\u2663", "LIBRARY"},
         {"play", "\u2665", "PLAY"},
+        {"downloads", "\u25BC", "DOWNLOADS"},
         {"setup", "\u2666", "SETUP"},
         {"logs", "\u2605", "LOGS"},
     };
 
     private Skin skin;
+    private Background backdrop;
     private FrameLayout content;
     private final Map<String, Page> pages = new HashMap<String, Page>();
     private final Map<String, LinearLayout> railButtons = new HashMap<String, LinearLayout>();
+    private final Map<String, TextView> railLabels = new HashMap<String, TextView>();
+    private final Map<Integer, Integer> taskStates = new HashMap<Integer, Integer>();
+    private final Set<Integer> installerOpened = new HashSet<Integer>();
     private String current = "shop";
-    private ModsTarget mods;
+    private volatile List<String> installedCache = Collections.emptyList();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Logs.init(this);
+        Downloads.init(this);
+        Theme.apply(Theme.current(this));
         skin = new Skin(this);
         Logs.d("app", "launch Mod Deck " + VERSION + " on " + Device.summary(this));
-        Logs.d("app", "app version " + Device.appVersion(this));
-        mods = ModsTarget.resolve(this);
-        Logs.d("app", "mods=" + mods.label() + " mode=" + mods.mode()
-            + " ready=" + mods.ready() + " access=" + ModsFolder.hasAccess()
-            + " installed=" + mods.mods().size());
+        Logs.d("app", "app version " + Device.appVersion(this)
+            + " theme " + Theme.current(this).name
+            + " background " + (Theme.rotating(this) ? "rotating" : "static"));
+
+        ModsTarget target = ModsTarget.resolve(this);
+        Logs.d("app", "mods=" + target.label() + " mode=" + target.mode()
+            + " ready=" + target.ready() + " access=" + ModsFolder.hasAccess());
         Logs.d("app", "builds modded=" + Game.installed(this, Game.MODDED)
             + " vanilla=" + Game.installed(this, Game.VANILLA));
 
         buildShell();
         show("shop");
+        Downloads.listen(this);
+        scanInstalled(null);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             try {
@@ -81,14 +94,32 @@ public class MainActivity extends Activity {
                 handlePendingCrash();
             }
         }, 900);
+        Work.ui(new Runnable() {
+            @Override
+            public void run() {
+                Update.check(MainActivity.this, true);
+            }
+        }, 1600);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        mods = ModsTarget.resolve(this);
-        Page page = pages.get(current);
-        if (page != null) page.refresh();
+        ModsTarget.invalidate();
+        ModsTarget.resolve(this);
+        scanInstalled(new Runnable() {
+            @Override
+            public void run() {
+                Page page = pages.get(current);
+                if (page != null) page.refresh();
+            }
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        Downloads.forget(this);
+        super.onDestroy();
     }
 
     @Override
@@ -103,33 +134,42 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- shell
 
     private void buildShell() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.HORIZONTAL);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{Skin.FELT, Skin.DEEP}));
+        FrameLayout root = new FrameLayout(this);
         root.setFitsSystemWindows(true);
+
+        backdrop = new Background(this);
+        backdrop.setAnimated(Theme.rotating(this));
+        root.addView(backdrop, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.HORIZONTAL);
 
         LinearLayout rail = new LinearLayout(this);
         rail.setOrientation(LinearLayout.VERTICAL);
         rail.setGravity(Gravity.CENTER_HORIZONTAL);
-        rail.setBackgroundColor(Skin.PANEL);
-        rail.setPadding(skin.dp(6), skin.dp(12), skin.dp(6), skin.dp(10));
-        rail.setLayoutParams(new LinearLayout.LayoutParams(skin.dp(74), ViewGroup.LayoutParams.MATCH_PARENT));
+        // Slightly see-through so the turning table shows behind the sidebar.
+        rail.setBackgroundColor((Skin.PANEL & 0x00FFFFFF) | 0xE0000000);
+        rail.setPadding(skin.dp(6), skin.dp(10), skin.dp(6), skin.dp(10));
+        rail.setLayoutParams(new LinearLayout.LayoutParams(
+            skin.dp(74), ViewGroup.LayoutParams.MATCH_PARENT));
 
         TextView logo = skin.text("MD", 12, Skin.INK, true);
         logo.setTypeface(Skin.CONDENSED);
         logo.setGravity(Gravity.CENTER);
         logo.setLetterSpacing(0.04f);
         logo.setBackground(skin.box(Skin.CARD_TOP, Skin.CREAM, 9, 3, Skin.INK));
-        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(skin.dp(42), skin.dp(42));
-        logoParams.setMargins(0, 0, 0, skin.dp(14));
+        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(skin.dp(40), skin.dp(40));
+        logoParams.setMargins(0, 0, 0, skin.dp(10));
         rail.addView(logo, logoParams);
 
+        railButtons.clear();
+        railLabels.clear();
         for (int i = 0; i < NAV.length; i++) {
             LinearLayout button = railButton(NAV[i][0], NAV[i][1], NAV[i][2]);
             LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, skin.dp(58));
-            params.setMargins(0, 0, 0, skin.dp(6));
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, skin.dp(52));
+            params.setMargins(0, 0, 0, skin.dp(5));
             rail.addView(button, params);
             railButtons.put(NAV[i][0], button);
         }
@@ -144,30 +184,35 @@ public class MainActivity extends Activity {
         content = new FrameLayout(this);
         content.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
-        root.addView(rail);
-        root.addView(content);
+        shell.addView(rail);
+        shell.addView(content);
+        root.addView(shell, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         setContentView(root);
         styleRail();
+        updateDownloadsLabel();
     }
 
     private LinearLayout railButton(final String id, String glyph, String label) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
-        box.setPadding(skin.dp(2), skin.dp(7), skin.dp(2), skin.dp(7));
+        box.setPadding(skin.dp(2), skin.dp(5), skin.dp(2), skin.dp(5));
         box.setClickable(true);
         box.setFocusable(true);
 
-        TextView mark = skin.text(glyph, 17, Skin.CREAM, false);
+        TextView mark = skin.text(glyph, 15, Skin.CREAM, false);
         mark.setGravity(Gravity.CENTER);
 
-        TextView name = skin.text(label, 7.5f, Skin.MUTED, true);
+        TextView name = skin.text(label, 7, Skin.MUTED, true);
         name.setGravity(Gravity.CENTER);
-        name.setLetterSpacing(0.04f);
-        name.setPadding(0, skin.dp(3), 0, 0);
+        name.setLetterSpacing(0.03f);
+        name.setPadding(0, skin.dp(2), 0, 0);
 
         box.addView(mark);
         box.addView(name);
+        railLabels.put(id, name);
         box.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
@@ -204,12 +249,14 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         page.onShow();
         styleRail();
+        updateDownloadsLabel();
         Logs.d("nav", "page " + id);
     }
 
     private Page create(String id) {
         if ("library".equals(id)) return new LibraryPage(this);
         if ("play".equals(id)) return new PlayPage(this);
+        if ("downloads".equals(id)) return new DownloadsPage(this);
         if ("setup".equals(id)) return new SetupPage(this);
         if ("logs".equals(id)) return new LogsPage(this);
         return new ShopPage(this);
@@ -217,9 +264,15 @@ public class MainActivity extends Activity {
 
     /** Pages that changed the Mods folder call this so the visible page reloads. */
     void modsChanged() {
-        mods = ModsTarget.resolve(this);
-        Page page = pages.get(current);
-        if (page != null) page.refresh();
+        ModsTarget.invalidate();
+        ModsTarget.resolve(this);
+        scanInstalled(new Runnable() {
+            @Override
+            public void run() {
+                Page page = pages.get(current);
+                if (page != null) page.refresh();
+            }
+        });
     }
 
     // ------------------------------------------------------------- helpers
@@ -229,8 +282,30 @@ public class MainActivity extends Activity {
     }
 
     ModsTarget target() {
-        mods = ModsTarget.resolve(this);
-        return mods;
+        return ModsTarget.resolve(this);
+    }
+
+    /** Names of the installed mod folders, refreshed off the UI thread. */
+    List<String> installed() {
+        return installedCache;
+    }
+
+    /** Lists the Mods folder on a worker thread, then hands the names to the UI. */
+    void scanInstalled(final Runnable after) {
+        final ModsTarget target = target();
+        Work.io(new Runnable() {
+            @Override
+            public void run() {
+                final List<String> names = target.mods();
+                Work.ui(new Runnable() {
+                    @Override
+                    public void run() {
+                        installedCache = names;
+                        if (after != null) after.run();
+                    }
+                });
+            }
+        });
     }
 
     void toast(String message) {
@@ -243,6 +318,66 @@ public class MainActivity extends Activity {
         } catch (Exception error) {
             Logs.e("app", "cannot open " + url, error);
             toast("No app can open that link");
+        }
+    }
+
+    // -------------------------------------------------------------- themes
+
+    void applyTheme(String id) {
+        Theme.Palette palette = Theme.byId(id);
+        Theme.save(this, palette.id);
+        Theme.apply(palette);
+        skin = new Skin(this);
+        String keep = current;
+        pages.clear();
+        buildShell();
+        show(keep);
+        toast("Theme: " + palette.name);
+        Logs.d("theme", "applied " + palette.name);
+    }
+
+    void setRotatingBackground(boolean on) {
+        Theme.setRotating(this, on);
+        if (backdrop != null) backdrop.setAnimated(on);
+        toast(on ? "Rotating table on" : "Static table");
+    }
+
+    // ------------------------------------------------------------ downloads
+
+    @Override
+    public void downloadsChanged() {
+        updateDownloadsLabel();
+        announce();
+    }
+
+    private void updateDownloadsLabel() {
+        TextView label = railLabels.get("downloads");
+        if (label == null) return;
+        int count = Downloads.activeCount();
+        label.setText(count > 0 ? "QUEUE " + count : "DOWNLOADS");
+    }
+
+    /** Toasts finished tasks and opens the installer for a downloaded update. */
+    private void announce() {
+        for (Downloads.Task task : Downloads.tasks()) {
+            Integer previous = taskStates.get(task.id);
+            taskStates.put(task.id, task.state);
+            if (previous != null && previous == task.state) continue;
+            if (previous == null) continue;
+
+            if (task.state == Downloads.DONE) {
+                if (task.apkFile != null) {
+                    if (installerOpened.add(task.id)) Update.install(this, task.apkFile);
+                } else {
+                    toast(task.message.length() > 0 ? task.message + " — restart Balatro to load it"
+                        : "Installed");
+                    modsChanged();
+                }
+            } else if (task.state == Downloads.FAILED) {
+                toast(task.title + " failed: " + task.detail);
+            } else if (task.state == Downloads.CANCELLED) {
+                Logs.d("downloads", "task " + task.id + " cancelled");
+            }
         }
     }
 
@@ -277,9 +412,10 @@ public class MainActivity extends Activity {
             toast("No folder came back from the picker");
             return;
         }
-        mods = ModsTarget.resolve(this);
-        Logs.d("folder", "granted " + mods.label() + " · " + mods.mods().size() + " mods");
-        toast("Folder granted: " + mods.label());
+        ModsTarget.invalidate();
+        ModsTarget target = ModsTarget.resolve(this);
+        Logs.d("folder", "granted " + target.label());
+        toast("Folder granted: " + target.label());
         modsChanged();
         Page page = pages.get("setup");
         if (page instanceof SetupPage) ((SetupPage) page).refresh();

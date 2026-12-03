@@ -8,6 +8,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -118,6 +119,46 @@ final class SetupPage extends Page {
         accessCard.addView(explain);
         root.addView(accessCard, block());
 
+        // ---- theme and background
+        LinearLayout lookCard = card("TABLE", "Colour deck and the turning background.");
+        HorizontalScrollView themeScroll = new HorizontalScrollView(host);
+        themeScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout themeRow = row();
+        String currentTheme = Theme.current(host).id;
+        for (final Theme.Palette palette : Theme.ALL) {
+            TextView chip = skin.chip(palette.name, palette.id.equals(currentTheme));
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    host.applyTheme(palette.id);
+                }
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.setMargins(0, 0, skin.dp(6), 0);
+            themeRow.addView(chip, params);
+        }
+        themeScroll.addView(themeRow);
+        lookCard.addView(themeScroll);
+
+        TextView background = skin.pill("", Skin.PANEL, Skin.PANEL, Skin.CREAM);
+        background.setBackground(skin.box(Skin.PANEL, Skin.PANEL, 9, 2, Skin.PANEL_EDGE));
+        background.setTextSize(8.5f);
+        background.setText("ROTATING TABLE  " + (Theme.rotating(host) ? "ON" : "OFF"));
+        background.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                boolean on = !Theme.rotating(host);
+                host.setRotatingBackground(on);
+                ((TextView) view).setText("ROTATING TABLE  " + (on ? "ON" : "OFF"));
+            }
+        });
+        LinearLayout.LayoutParams backgroundParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        backgroundParams.setMargins(0, skin.dp(10), 0, 0);
+        lookCard.addView(background, backgroundParams);
+        root.addView(lookCard, block());
+
         // ---- reporting
         LinearLayout reportCard = card("BUG REPORTS", "Device info, log and errors go to GitHub.");
         autoText = skin.pill("", Skin.GOLD, Skin.GOLD_DEEP, Skin.INK);
@@ -198,19 +239,32 @@ final class SetupPage extends Page {
         debugCard.addView(debugButtons);
         root.addView(debugCard, block());
 
-        // ---- about
+        // ---- about and updates
         LinearLayout aboutCard = card("ABOUT", "");
-        TextView about = skin.body("Mod Deck " + MainActivity.VERSION + " · built as a Balatro deck\n"
+        TextView about = skin.body("Mod Deck " + Update.installed(host) + " · built as a Balatro deck\n"
             + Report.OWNER + "/" + Report.REPO);
         about.setTextSize(10);
         aboutCard.addView(about);
-        aboutCard.addView(button("OPEN ON GITHUB", Skin.RED, Skin.RED_DEEP, Skin.CREAM,
+        LinearLayout aboutButtons = row();
+        aboutButtons.addView(button("CHECK FOR UPDATES", Skin.GOLD, Skin.GOLD_DEEP, Skin.INK,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    host.toast("Checking GitHub for a newer APK\u2026");
+                    Update.check(host, false);
+                }
+            }));
+        aboutButtons.addView(button("GITHUB", Skin.RED, Skin.RED_DEEP, Skin.CREAM,
             new View.OnClickListener() {
                 @Override
                 public void onClick(View view) {
                     host.openUrl("https://github.com/" + Report.OWNER + "/" + Report.REPO);
                 }
-            }));
+            }), spaced());
+        LinearLayout.LayoutParams aboutParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        aboutParams.setMargins(0, skin.dp(8), 0, 0);
+        aboutCard.addView(aboutButtons, aboutParams);
         root.addView(aboutCard, block());
 
         scroll.addView(root);
@@ -363,7 +417,7 @@ final class SetupPage extends Page {
 
     private void fill() {
         ModsTarget target = host.target();
-        int installed = target.mods().size();
+        int installed = host.installed().size();
         pathText.setText(target.label() + "\n" + target.mode() + " · " + installed
             + (installed == 1 ? " mod installed" : " mods installed")
             + (target.ready() ? "" : " · not writable"));

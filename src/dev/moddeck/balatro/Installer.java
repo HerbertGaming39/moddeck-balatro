@@ -13,7 +13,7 @@ import java.util.zip.ZipInputStream;
 /** Unpacks a mod archive into the Mods folder (plain path or granted system folder). */
 final class Installer {
 
-    /** Called from the install worker; percent is 0-100 across unzip and write. */
+    /** Called from the install worker; percent is 0–100 across unzip and write. */
     interface Sink {
         void progress(int percent, String detail);
 

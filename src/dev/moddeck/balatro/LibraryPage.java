@@ -10,7 +10,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Installed mods: what is in the Mods folder right now. */
 final class LibraryPage extends Page {
@@ -101,23 +103,39 @@ final class LibraryPage extends Page {
         reload();
     }
 
+    /** Lists the folder and counts files on a worker thread: SAF queries are far too slow here. */
     private void reload() {
-        ModsTarget target = host.target();
-        List<String> installed = target.mods();
+        final ModsTarget target = host.target();
         String mode = target.mode() + (target.ready() ? "" : " · not writable");
         pathText.setText(target.label() + "\n" + mode);
         pathText.setTextColor(target.ready() ? Skin.MUTED : Skin.RED_DEEP);
-        Logs.d("library", "reload " + installed.size() + " mods in " + target.label()
-            + " (" + target.mode() + ")");
 
-        list.removeAllViews();
-        for (String name : installed) {
-            list.addView(row(name));
-        }
-        empty.setVisibility(installed.isEmpty() ? View.VISIBLE : View.GONE);
+        Work.io(new Runnable() {
+            @Override
+            public void run() {
+                final List<String> installed = target.mods();
+                final Map<String, Integer> counts = new HashMap<String, Integer>();
+                for (String name : installed) {
+                    counts.put(name, target.files(name));
+                }
+                Logs.d("library", "reload " + installed.size() + " mods in " + target.label()
+                    + " (" + target.mode() + ")");
+                Work.ui(new Runnable() {
+                    @Override
+                    public void run() {
+                        list.removeAllViews();
+                        for (String name : installed) {
+                            Integer files = counts.get(name);
+                            list.addView(row(name, files == null ? 0 : files));
+                        }
+                        empty.setVisibility(installed.isEmpty() ? View.VISIBLE : View.GONE);
+                    }
+                });
+            }
+        });
     }
 
-    private View row(final String name) {
+    private View row(final String name, int files) {
         LinearLayout card = new LinearLayout(host);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
@@ -132,7 +150,8 @@ final class LibraryPage extends Page {
         title.setTypeface(Skin.CONDENSED);
         title.setMaxLines(1);
 
-        TextView meta = skin.text(host.target().files(name) + " files · Mods/" + name, 9.5f, Skin.META, false);
+        TextView meta = skin.text(files + (files == 1 ? " file · Mods/" : " files · Mods/") + name,
+            9.5f, Skin.META, false);
         meta.setMaxLines(1);
 
         texts.addView(title);
