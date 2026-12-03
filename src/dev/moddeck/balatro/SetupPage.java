@@ -1,0 +1,340 @@
+package dev.moddeck.balatro;
+
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.io.File;
+import java.util.List;
+
+/** Setup and config: mods folder, storage access, reporting, diagnostics, about. */
+final class SetupPage extends Page {
+
+    private TextView pathText;
+    private TextView accessText;
+    private TextView autoText;
+    private TextView deviceText;
+
+    SetupPage(MainActivity host) {
+        super(host);
+        build();
+    }
+
+    private void build() {
+        ScrollView scroll = new ScrollView(host);
+        scroll.setVerticalScrollBarEnabled(false);
+
+        LinearLayout root = new LinearLayout(host);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(skin.dp(14), skin.dp(14), skin.dp(14), skin.dp(24));
+
+        root.addView(skin.title("SETUP"));
+        root.addView(skin.section("\u2666 CONFIG"));
+
+        // ---- mods folder
+        LinearLayout folderCard = card("MODS FOLDER", "Where installed mods are written.");
+        pathText = skin.text("", 10, Skin.CREAM, false);
+        pathText.setPadding(0, skin.dp(4), 0, skin.dp(8));
+        folderCard.addView(pathText);
+
+        LinearLayout folderButtons = row();
+        folderButtons.addView(button("PICK", Skin.GOLD, Skin.GOLD_DEEP, Skin.INK, new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                pickFolder();
+            }
+        }));
+        folderButtons.addView(button("CUSTOM", Skin.PANEL, Skin.PANEL, Skin.CREAM, new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                customFolder();
+            }
+        }), spaced());
+        folderButtons.addView(button("AUTO", Skin.PANEL, Skin.PANEL, Skin.CREAM, new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                ModsFolder.clearPath(host);
+                host.modsChanged();
+                fill();
+                host.toast("Auto-detecting the Mods folder again");
+            }
+        }), spaced());
+        folderCard.addView(folderButtons);
+        root.addView(folderCard, block());
+
+        // ---- storage access
+        LinearLayout accessCard = card("STORAGE ACCESS", "Android/data needs “All files access”.");
+        accessText = skin.text("", 10, Skin.MUTED, false);
+        accessText.setPadding(0, skin.dp(4), 0, skin.dp(8));
+        accessCard.addView(accessText);
+        accessCard.addView(button("OPEN PERMISSION SETTINGS", Skin.PANEL, Skin.PANEL, Skin.CREAM,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    host.openAllFilesSettings();
+                }
+            }));
+        root.addView(accessCard, block());
+
+        // ---- reporting
+        LinearLayout reportCard = card("BUG REPORTS", "Device info, log and errors go to GitHub.");
+        autoText = skin.pill("", Skin.GOLD, Skin.GOLD_DEEP, Skin.INK);
+        autoText.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                Report.setAutoEnabled(host, !Report.autoEnabled(host));
+                fill();
+            }
+        });
+        reportCard.addView(autoText, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView tokenLabel = skin.text("GitHub token (fine-grained, Issues: write on "
+            + Report.OWNER + "/" + Report.REPO + "). With one saved, crash reports are filed automatically.",
+            9.5f, Skin.MUTED, false);
+        tokenLabel.setPadding(0, skin.dp(10), 0, skin.dp(6));
+        reportCard.addView(tokenLabel);
+
+        final EditText tokenField = new EditText(host);
+        tokenField.setHint("github_pat_\u2026");
+        tokenField.setTextSize(11);
+        tokenField.setSingleLine(true);
+        tokenField.setTextColor(Skin.CREAM);
+        tokenField.setHintTextColor(0xFF6F8B83);
+        tokenField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        tokenField.setBackground(skin.box(Skin.PANEL, Skin.PANEL, 9, 2, Skin.PANEL_EDGE));
+        tokenField.setPadding(skin.dp(10), skin.dp(8), skin.dp(10), skin.dp(8));
+        if (Report.hasToken(host)) tokenField.setText(Report.token(host));
+        reportCard.addView(tokenField, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout tokenButtons = row();
+        tokenButtons.addView(button("SAVE TOKEN", Skin.GOLD, Skin.GOLD_DEEP, Skin.INK, new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                Report.setToken(host, tokenField.getText().toString());
+                fill();
+                host.toast(Report.hasToken(host)
+                    ? "Token saved on this device — reports file themselves now."
+                    : "Token cleared — reports open on GitHub instead.");
+            }
+        }));
+        tokenButtons.addView(button("REPORT A PROBLEM", Skin.PANEL, Skin.PANEL, Skin.CREAM,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    describeProblem();
+                }
+            }), spaced());
+        LinearLayout.LayoutParams tokenButtonsParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tokenButtonsParams.setMargins(0, skin.dp(8), 0, 0);
+        reportCard.addView(tokenButtons, tokenButtonsParams);
+        root.addView(reportCard, block());
+
+        // ---- diagnostics
+        LinearLayout debugCard = card("DIAGNOSTICS", "Copy these details into an issue if the reporter fails.");
+        deviceText = skin.text("", 9.5f, Skin.MUTED, false);
+        deviceText.setTypeface(Skin.MONO);
+        deviceText.setTextSize(8.5f);
+        deviceText.setPadding(0, skin.dp(4), 0, skin.dp(8));
+        debugCard.addView(deviceText);
+        LinearLayout debugButtons = row();
+        debugButtons.addView(button("COPY", Skin.PANEL, Skin.PANEL, Skin.CREAM, new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                copy(deviceText.getText().toString());
+            }
+        }));
+        debugButtons.addView(button("OPEN LOGS", Skin.PANEL, Skin.PANEL, Skin.CREAM,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    host.show("logs");
+                }
+            }), spaced());
+        debugCard.addView(debugButtons);
+        root.addView(debugCard, block());
+
+        // ---- about
+        LinearLayout aboutCard = card("ABOUT", "");
+        TextView about = skin.body("Mod Deck " + MainActivity.VERSION + " · built as a Balatro deck\n"
+            + Report.OWNER + "/" + Report.REPO);
+        about.setTextSize(10);
+        aboutCard.addView(about);
+        aboutCard.addView(button("OPEN ON GITHUB", Skin.RED, Skin.RED_DEEP, Skin.CREAM,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    host.openUrl("https://github.com/" + Report.OWNER + "/" + Report.REPO);
+                }
+            }));
+        root.addView(aboutCard, block());
+
+        scroll.addView(root);
+        addView(scroll, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private LinearLayout card(String title, String subtitle) {
+        LinearLayout card = new LinearLayout(host);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(skin.dp(13), skin.dp(12), skin.dp(13), skin.dp(13));
+        card.setBackground(skin.box(Skin.CARD_TOP, Skin.CREAM, 13, 3, Skin.INK));
+
+        TextView heading = skin.text(title, 11, Skin.INK, true);
+        heading.setTypeface(Skin.CONDENSED);
+        heading.setLetterSpacing(0.06f);
+        card.addView(heading);
+        if (subtitle.length() > 0) {
+            TextView sub = skin.text(subtitle, 9, Skin.META, false);
+            sub.setPadding(0, skin.dp(1), 0, skin.dp(6));
+            card.addView(sub);
+        }
+        return card;
+    }
+
+    private LinearLayout row() {
+        LinearLayout row = new LinearLayout(host);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        return row;
+    }
+
+    private LinearLayout.LayoutParams block() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.setMargins(0, skin.dp(10), 0, 0);
+        return params;
+    }
+
+    private LinearLayout.LayoutParams spaced() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.setMargins(skin.dp(7), 0, 0, 0);
+        return params;
+    }
+
+    private TextView button(String label, int top, int bottom, int color, View.OnClickListener listener) {
+        TextView view = skin.pill(label, top, bottom, color);
+        view.setTextSize(8.5f);
+        view.setOnClickListener(listener);
+        return view;
+    }
+
+    private void copy(String text) {
+        try {
+            android.content.ClipboardManager clipboard =
+                (android.content.ClipboardManager) host.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Mod Deck", text));
+            host.toast("Copied");
+        } catch (Exception error) {
+            Logs.e("setup", "clipboard failed", error);
+            host.toast("Could not copy");
+        }
+    }
+
+    private void pickFolder() {
+        final List<File> candidates = ModsFolder.candidates();
+        final String[] labels = new String[candidates.size()];
+        String root = ModsFolder.storageRoot().getAbsolutePath();
+        for (int i = 0; i < candidates.size(); i++) {
+            File file = candidates.get(i);
+            labels[i] = file.getAbsolutePath().replace(root, "") + (file.isDirectory() ? "  \u2713" : "");
+        }
+        new AlertDialog.Builder(host)
+            .setTitle("Mods folder")
+            .setMessage("Pick the game's Mods folder. \u2713 = already on disk.")
+            .setItems(labels, new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    ModsFolder.setPath(host, candidates.get(which).getAbsolutePath());
+                    host.modsChanged();
+                    fill();
+                    host.toast("Mods folder set");
+                }
+            })
+            .show();
+    }
+
+    private void customFolder() {
+        final EditText input = new EditText(host);
+        input.setText(host.modsDir().getAbsolutePath());
+        input.setTextSize(11);
+        input.setTextColor(Skin.CREAM);
+        input.setSingleLine(false);
+        new AlertDialog.Builder(host)
+            .setTitle("Custom Mods path")
+            .setView(input)
+            .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    String value = input.getText().toString().trim();
+                    if (value.length() > 0) {
+                        ModsFolder.setPath(host, value);
+                        host.modsChanged();
+                        fill();
+                    }
+                }
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
+    private void describeProblem() {
+        final EditText input = new EditText(host);
+        input.setHint("What happened? Steps, mod name, what you expected\u2026");
+        input.setHintTextColor(0xFF6F8B83);
+        input.setTextColor(Skin.CREAM);
+        input.setTextSize(11);
+        input.setMinLines(4);
+        input.setGravity(Gravity.TOP);
+        new AlertDialog.Builder(host)
+            .setTitle("Report a problem")
+            .setMessage("Device info, the mods folder and the recent log are attached automatically.")
+            .setView(input)
+            .setPositiveButton("Send", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    Report.send(host, "bug", input.getText().toString(), new Report.Listener() {
+                        @Override
+                        public void done(boolean posted, String message) {
+                            host.toast(message);
+                        }
+                    });
+                }
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
+    @Override
+    void onShow() {
+        fill();
+    }
+
+    @Override
+    void refresh() {
+        fill();
+    }
+
+    private void fill() {
+        File dir = host.modsDir();
+        pathText.setText(dir.getAbsolutePath() + "\n" + ModsFolder.installed(dir).size()
+            + " mods · " + (dir.isDirectory() ? "exists" : "missing"));
+        accessText.setText(ModsFolder.hasAccess()
+            ? "Granted — mods can be installed."
+            : "Not granted — installs will fail until you allow it.");
+        accessText.setTextColor(ModsFolder.hasAccess() ? Skin.META : Skin.RED_DEEP);
+        autoText.setText("AUTO-REPORT CRASHES  " + (Report.autoEnabled(host) ? "ON" : "OFF"));
+        deviceText.setText(Device.full(host) + "\nlog: " + (Logs.file() == null ? "-" : Logs.file().getAbsolutePath()));
+    }
+}
