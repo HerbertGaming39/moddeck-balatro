@@ -71,8 +71,12 @@ final class Report {
             out.append("### What happened\n```\n").append(detail.trim()).append("\n```\n\n");
         }
         out.append("### Device and app\n").append(Device.full(context)).append("\n");
+        ModsTarget target = ModsTarget.resolve(context);
+        out.append("### Storage\n- Mods target: ").append(target.label())
+            .append(" (").append(target.mode())
+            .append(target.ready() ? ", writable" : ", NOT writable").append(")\n\n");
         out.append("### Installed mods\n");
-        java.util.List<String> installed = ModsFolder.installed(ModsFolder.resolve(context));
+        java.util.List<String> installed = target.mods();
         if (installed.isEmpty()) {
             out.append("- (none)\n");
         } else {
