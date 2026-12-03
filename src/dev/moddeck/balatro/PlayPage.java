@@ -9,8 +9,6 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.io.File;
-
 /** Launch either build: the modded one Mod Deck installs into, or the untouched game. */
 final class PlayPage extends Page {
 
@@ -42,7 +40,7 @@ final class PlayPage extends Page {
         root.addView(card(vanillaCard, "VANILLA", Game.VANILLA, Skin.BLUE, Skin.BLUE_DEEP), params);
 
         TextView note = skin.body("Mods are written into the modded build's Mods folder:\n"
-            + host.modsDir().getAbsolutePath()
+            + host.target().label() + "\n(" + host.target().mode() + ")"
             + "\n\nVanilla has no mod loader, so it ignores that folder.");
         note.setTextSize(10.5f);
         note.setTextColor(Skin.MUTED);
