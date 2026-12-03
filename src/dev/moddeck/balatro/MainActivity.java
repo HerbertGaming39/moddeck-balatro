@@ -53,9 +53,11 @@ public class MainActivity extends Activity {
 
     private static final String SOURCE_GB = Mod.SOURCE_GAMEBANANA;
     private static final String SOURCE_GH = Mod.SOURCE_GITHUB;
+    private static final String SOURCE_TS = Mod.SOURCE_THUNDERSTORE;
 
     private final List<Mod> gbMods = new ArrayList<Mod>();
     private final List<Mod> ghMods = new ArrayList<Mod>();
+    private final List<Mod> tsMods = new ArrayList<Mod>();
     private final List<Mod> displayed = new ArrayList<Mod>();
     private final Map<String, Bitmap> thumbCache = new LinkedHashMap<String, Bitmap>();
 
@@ -67,6 +69,7 @@ public class MainActivity extends Activity {
     private int gbPage = 0;
     private boolean gbDone = false;
     private boolean loading = false;
+    private boolean tsLoading = false;
 
     private File modsDir;
 
@@ -75,6 +78,7 @@ public class MainActivity extends Activity {
     private EditText searchField;
     private TextView tabGb;
     private TextView tabGh;
+    private TextView tabTs;
     private TextView statusText;
     private TextView emptyText;
     private View footer;
@@ -193,6 +197,7 @@ public class MainActivity extends Activity {
 
         tabGb = pill("GAMEBANANA", CREAM, INK);
         tabGh = pill("GITHUB", 0x22F7EAD0, 0xFFB8CDC6);
+        tabTs = pill("THUNDERSTORE", 0x22F7EAD0, 0xFFB8CDC6);
         tabGb.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -205,13 +210,23 @@ public class MainActivity extends Activity {
                 switchTab(SOURCE_GH);
             }
         });
+        tabTs.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchTab(SOURCE_TS);
+            }
+        });
 
         LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tabParams.setMargins(0, 0, dp(8), 0);
         tabsRow.addView(tabGb, tabParams);
 
+        LinearLayout.LayoutParams middleTabParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        middleTabParams.setMargins(0, 0, dp(8), 0);
+        tabsRow.addView(tabGh, middleTabParams);
+
         LinearLayout.LayoutParams lastTabParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tabsRow.addView(tabGh, lastTabParams);
+        tabsRow.addView(tabTs, lastTabParams);
         root.addView(tabsRow);
 
         searchField = new EditText(this);
@@ -238,11 +253,11 @@ public class MainActivity extends Activity {
             @Override
             public void afterTextChanged(Editable s) {
                 currentQuery = s.toString().trim();
-                if (tab.equals(SOURCE_GB)) {
-                    refreshList();
-                } else {
+                if (tab.equals(SOURCE_GH)) {
                     main.removeCallbacks(githubDebounce);
                     main.postDelayed(githubDebounce, 600);
+                } else {
+                    refreshList();
                 }
             }
         });
@@ -334,18 +349,34 @@ public class MainActivity extends Activity {
         updateTabs();
         if (tab.equals(SOURCE_GH) && ghMods.isEmpty() && !loading) {
             loadGithub(currentQuery);
+        } else if (tab.equals(SOURCE_TS) && tsMods.isEmpty()) {
+            if (tsLoading) {
+                refreshList();
+                setEmpty("Loading Thunderstore…");
+            } else {
+                loadThunderstore();
+            }
         } else {
             refreshList();
         }
     }
 
     private void updateTabs() {
-        boolean gb = tab.equals(SOURCE_GB);
-        tabGb.setBackground(rounded(gb ? CREAM : 0x22F7EAD0, 9, gb ? INK : 0x44F7EAD0));
-        tabGb.setTextColor(gb ? INK : 0xFFB8CDC6);
-        tabGh.setBackground(rounded(gb ? 0x22F7EAD0 : CREAM, 9, gb ? 0x44F7EAD0 : INK));
-        tabGh.setTextColor(gb ? 0xFFB8CDC6 : INK);
-        searchField.setHint(gb ? "Search the loaded mods…" : "Search GitHub for Balatro mods…");
+        styleTab(tabGb, tab.equals(SOURCE_GB));
+        styleTab(tabGh, tab.equals(SOURCE_GH));
+        styleTab(tabTs, tab.equals(SOURCE_TS));
+        if (tab.equals(SOURCE_GH)) {
+            searchField.setHint("Search GitHub for Balatro mods…");
+        } else if (tab.equals(SOURCE_TS)) {
+            searchField.setHint("Search Thunderstore mods…");
+        } else {
+            searchField.setHint("Search the loaded mods…");
+        }
+    }
+
+    private void styleTab(TextView view, boolean active) {
+        view.setBackground(rounded(active ? CREAM : 0x22F7EAD0, 9, active ? INK : 0x44F7EAD0));
+        view.setTextColor(active ? INK : 0xFFB8CDC6);
     }
 
     private void updateStatus() {
@@ -369,9 +400,12 @@ public class MainActivity extends Activity {
 
     private void refreshList() {
         displayed.clear();
-        if (tab.equals(SOURCE_GB)) {
+        if (tab.equals(SOURCE_GH)) {
+            displayed.addAll(ghMods);
+        } else {
+            List<Mod> pool = tab.equals(SOURCE_TS) ? tsMods : gbMods;
             String needle = currentQuery.toLowerCase();
-            for (Mod mod : gbMods) {
+            for (Mod mod : pool) {
                 if (needle.length() == 0
                     || mod.name.toLowerCase().contains(needle)
                     || mod.author.toLowerCase().contains(needle)
@@ -379,14 +413,14 @@ public class MainActivity extends Activity {
                     displayed.add(mod);
                 }
             }
-        } else {
-            displayed.addAll(ghMods);
         }
         adapter.notifyDataSetChanged();
         if (displayed.isEmpty()) {
-            setEmpty(tab.equals(SOURCE_GB)
-                ? "No mods match that search."
-                : "Search GitHub for a Balatro mod, e.g. “Cryptid”.");
+            if (tab.equals(SOURCE_GB) || tab.equals(SOURCE_TS)) {
+                setEmpty("No mods match that search.");
+            } else {
+                setEmpty("Search GitHub for a Balatro mod, e.g. “Cryptid”.");
+            }
         }
         updateFooter();
     }
@@ -464,6 +498,39 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private void loadThunderstore() {
+        if (tsLoading) return;
+        tsLoading = true;
+        setEmpty("Loading Thunderstore…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final List<Mod> found = Sources.thunderstoreList();
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            tsMods.clear();
+                            tsMods.addAll(found);
+                            tsLoading = false;
+                            if (tab.equals(SOURCE_TS)) refreshList();
+                        }
+                    });
+                } catch (final Exception error) {
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            tsLoading = false;
+                            toast("Thunderstore: " + error.getMessage());
+                            setEmpty("Could not reach Thunderstore.\nCheck your connection and try again.");
+                            updateFooter();
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
     // ------------------------------------------------------------- install
 
     private void install(final Mod mod) {
@@ -481,9 +548,13 @@ public class MainActivity extends Activity {
                 String failure = null;
                 Sources.Download target = null;
                 try {
-                    target = mod.source.equals(Mod.SOURCE_GAMEBANANA)
-                        ? Sources.gameBananaDownload(mod.gbId)
-                        : Sources.githubDownload(mod.repo);
+                    if (mod.source.equals(Mod.SOURCE_GAMEBANANA)) {
+                        target = Sources.gameBananaDownload(mod.gbId);
+                    } else if (mod.source.equals(Mod.SOURCE_THUNDERSTORE)) {
+                        target = Sources.thunderstoreDownload(mod.repo, mod.version);
+                    } else {
+                        target = Sources.githubDownload(mod.repo);
+                    }
                     byte[] archive = Http.getBytes(target.url, "application/zip, application/octet-stream, */*");
                     if (archive.length < 64) throw new Exception("The download was empty");
                     modsDir = ModsFolder.resolve(MainActivity.this);
@@ -836,7 +907,11 @@ public class MainActivity extends Activity {
             holder.name.setText(mod.name.toUpperCase());
             holder.meta.setText(mod.metaLine());
             String stat = mod.stat;
-            if (stat == null || stat.length() == 0) stat = mod.source.equals(Mod.SOURCE_GITHUB) ? "GitHub" : "GameBanana";
+            if (stat == null || stat.length() == 0) {
+                stat = mod.source.equals(Mod.SOURCE_GITHUB)
+                    ? "GitHub"
+                    : mod.source.equals(Mod.SOURCE_THUNDERSTORE) ? "Thunderstore" : "GameBanana";
+            }
             holder.stat.setText(stat);
             holder.install.setText("INSTALL");
 
