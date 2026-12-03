@@ -12,7 +12,8 @@ abstract class Page extends FrameLayout {
         super(host);
         this.host = host;
         this.skin = host.skin();
-        setBackgroundColor(Skin.DEEP);
+        // Transparent so the rotating table shows through behind every page.
+        setBackgroundColor(0x00000000);
     }
 
     /** Called every time the page becomes visible. */
