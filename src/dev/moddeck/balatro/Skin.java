@@ -6,26 +6,31 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.widget.TextView;
 
-/** The Balatro table: felt green, cream card stock, ink edges, mult red / chip blue / gold. */
+/**
+ * The Balatro table: felt, cream card stock, ink edges, mult red / chip blue / gold.
+ *
+ * The colours are not final: Theme.apply() copies a palette in here, so every page keeps
+ * reading Skin.CREAM and friends while the user switches decks.
+ */
 final class Skin {
 
-    static final int INK = 0xFF12100C;
-    static final int CREAM = 0xFFF6E7C1;
-    static final int CARD_TOP = 0xFFFFF8E7;
-    static final int RED = 0xFFFF4B3E;
-    static final int RED_DEEP = 0xFFC22F26;
-    static final int GOLD = 0xFFF5B628;
-    static final int GOLD_DEEP = 0xFFB58613;
-    static final int BLUE = 0xFF3DA9F0;
-    static final int BLUE_DEEP = 0xFF1E6FA8;
-    static final int FELT = 0xFF11453A;
-    static final int DEEP = 0xFF04100C;
-    static final int PANEL = 0xFF0B211B;
-    static final int PANEL_EDGE = 0xFF2E5B4C;
-    static final int MUTED = 0xFF8FA79C;
-    static final int META = 0xFF6B5B45;
-    static final int TEXT = 0xFFE4D7B6;
-    static final int GOOD = 0xFF6FD08C;
+    static int INK = 0xFF12100C;
+    static int CREAM = 0xFFF6E7C1;
+    static int CARD_TOP = 0xFFFFF8E7;
+    static int RED = 0xFFFF4B3E;
+    static int RED_DEEP = 0xFFC22F26;
+    static int GOLD = 0xFFF5B628;
+    static int GOLD_DEEP = 0xFFB58613;
+    static int BLUE = 0xFF3DA9F0;
+    static int BLUE_DEEP = 0xFF1E6FA8;
+    static int FELT = 0xFF11453A;
+    static int DEEP = 0xFF04100C;
+    static int PANEL = 0xFF0B211B;
+    static int PANEL_EDGE = 0xFF2E5B4C;
+    static int MUTED = 0xFF8FA79C;
+    static int META = 0xFF6B5B45;
+    static int TEXT = 0xFFE4D7B6;
+    static int GOOD = 0xFF6FD08C;
 
     static final Typeface CONDENSED = Typeface.create("sans-serif-condensed", Typeface.BOLD);
     static final Typeface MONO = Typeface.MONOSPACE;
@@ -36,6 +41,26 @@ final class Skin {
     Skin(Context context) {
         this.context = context;
         this.density = context.getResources().getDisplayMetrics().density;
+    }
+
+    static void apply(Theme.Palette palette) {
+        INK = palette.color(Theme.INK);
+        CREAM = palette.color(Theme.CREAM);
+        CARD_TOP = palette.color(Theme.CARD_TOP);
+        RED = palette.color(Theme.RED);
+        RED_DEEP = palette.color(Theme.RED_DEEP);
+        GOLD = palette.color(Theme.GOLD);
+        GOLD_DEEP = palette.color(Theme.GOLD_DEEP);
+        BLUE = palette.color(Theme.BLUE);
+        BLUE_DEEP = palette.color(Theme.BLUE_DEEP);
+        FELT = palette.color(Theme.FELT);
+        DEEP = palette.color(Theme.DEEP);
+        PANEL = palette.color(Theme.PANEL);
+        PANEL_EDGE = palette.color(Theme.PANEL_EDGE);
+        MUTED = palette.color(Theme.MUTED);
+        META = palette.color(Theme.META);
+        TEXT = palette.color(Theme.TEXT);
+        GOOD = palette.color(Theme.GOOD);
     }
 
     Context context() {
