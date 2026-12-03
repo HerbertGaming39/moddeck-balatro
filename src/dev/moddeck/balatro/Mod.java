@@ -5,6 +5,7 @@ final class Mod {
 
     static final String SOURCE_GAMEBANANA = "gamebanana";
     static final String SOURCE_GITHUB = "github";
+    static final String SOURCE_THUNDERSTORE = "thunderstore";
 
     final String source;
     final String key;
@@ -17,6 +18,7 @@ final class Mod {
     final String pageUrl;
     final String thumbUrl;
     final int gbId;
+    /** GitHub "owner/name" or Thunderstore "owner/name". */
     final String repo;
 
     Mod(String source, String key, String name, String author, String category, String version, String stat,
